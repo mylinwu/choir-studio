@@ -1,6 +1,6 @@
 """在完成构建和应用回归的工作目录整理内部试用文件。"""
 from pathlib import Path
-import os, hashlib, zipfile, json, tomllib, shutil
+import subprocess, os, hashlib, zipfile, json, tomllib, shutil
 root=Path(__file__).resolve().parents[1]
 app=root/'apps/desktop'
 out=root/'release'/'0.2.0'
@@ -54,7 +54,6 @@ def archive(path,files,base):
         for f in sorted(set(files)):
             if f.is_file():z.write(f,f.relative_to(base))
     with zipfile.ZipFile(path) as z: assert z.testzip() is None
-import subprocess
 subprocess.run(['git','archive','--format=zip','--output',str(out/'ChoirStudio-0.2.0-Source.zip'),'HEAD'],cwd=root,check=True)
 if not (win/'Audiveris/Audiveris.exe').is_file():raise RuntimeError('便携版缺少运行时')
 archive(out/'ChoirStudio-0.2.0-Web.zip',[out/'ChoirStudio-Offline.html',*info.iterdir()],out)
