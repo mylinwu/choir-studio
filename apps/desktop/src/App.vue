@@ -40,6 +40,7 @@ import {
   SlidersHorizontal,
   Timer as Metronome,
   RotateCcw,
+  RotateCw,
   Ellipsis,
   ArrowDownUp,
   FolderInput,
@@ -184,6 +185,22 @@ const title = computed(() => folder.value || pane.value);
 const bars = computed(() => (s.value?.bars.length || 1) - 1);
 const pages = ref(1),
   page = ref(0);
+const sheetMode = computed(
+  () =>
+    !!s.value?.pages.length &&
+    tab.value !== "五线谱" &&
+    tab.value !== "音符视图" &&
+    !(tab.value === "校对" && s.value?.engine === "Audiveris"),
+);
+function turnSheet(delta: number) {
+  const score = s.value;
+  if (!score) return;
+  const angle =
+    delta === 0
+      ? 0
+      : ((((score.imageRotation || 0) + delta) % 360) + 360) % 360;
+  lib.edit({ ...score, imageRotation: angle || undefined });
+}
 let unlisten: (() => void) | undefined;
 function searchLibrary() {
   home();
@@ -973,6 +990,21 @@ async function share(t: string) {
               ><button :class="{ chosen: follow }" @click="follow = !follow">
                 跟随
               </button>
+              <template v-if="sheetMode">
+                <button @click="turnSheet(-90)" title="原谱向左旋转 90°">
+                  <RotateCcw />左转
+                </button>
+                <button @click="turnSheet(90)" title="原谱向右旋转 90°">
+                  <RotateCw />右转
+                </button>
+                <button
+                  v-if="s.imageRotation"
+                  @click="turnSheet(0)"
+                  title="恢复原谱原始方向"
+                >
+                  {{ s.imageRotation }}° 回正
+                </button>
+              </template>
             </div>
             <ScoreView
               :key="current"

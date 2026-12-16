@@ -33,6 +33,8 @@ export type Score = {
   recognitionMs?: number;
   image?: string;
   imageExt?: string;
+  /** 原谱图片顺时针旋转角度，仅影响显示与坐标换算。 */
+  imageRotation?: number;
   xml?: string;
   revised?: boolean;
   meters?: { t: number; value: string }[];
@@ -71,6 +73,14 @@ export const empty = (title: string): Score => ({
   issues: [],
   pages: [],
 });
+export type Turn = 0 | 90 | 180 | 270;
+export function turnPoint(x: number, y: number, r: number) {
+  const d = ((Math.round(r / 90) * 90) % 360 + 360) % 360;
+  if (d === 90) return { x: 1 - y, y: x };
+  if (d === 180) return { x: 1 - x, y: 1 - y };
+  if (d === 270) return { x: y, y: 1 - x };
+  return { x, y };
+}
 export function bar(s: Score, t: number) {
   let i = s.bars.findIndex((b) => b > t);
   return i < 0 ? s.bars.length - 1 : Math.max(1, i);
@@ -103,6 +113,11 @@ export function check(s: Score) {
     )
   )
     throw Error("乐谱结构或速度信息无效");
+  if (
+    s.imageRotation != null &&
+    ![0, 90, 180, 270].includes(s.imageRotation)
+  )
+    throw Error("原谱旋转角度无效");
   if (
     s.meters?.some(
       (m) =>

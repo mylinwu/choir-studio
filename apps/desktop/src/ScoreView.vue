@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from "vue";
 import Staff from "./Staff.vue";
-import { bar, colors, name, type Score, type Note } from "./core";
+import { bar, colors, name, turnPoint, type Score, type Note } from "./core";
+import { writeLog } from "./logging";
 const p = defineProps<{
   score: Score;
   tick: number;
@@ -38,8 +39,66 @@ const active = (n: Note) =>
   !!n.m &&
   (p.focus < 0 || p.focus === n.v);
 watch(count, (c) => emit("pages", c), { immediate: true });
+const rot = computed(() => p.score.imageRotation || 0);
+const currentSrc = computed(() =>
+  staff.value ? "" : sheet.value[page.value] || "",
+);
+const shown = ref("");
+const turned = new Map<string, string>();
+let turnJob = 0;
+async function turnImage(src: string, r: number) {
+  const key = r + "|" + src;
+  const cached = turned.get(key);
+  if (cached) return cached;
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const swap = r % 180 !== 0;
+  const canvas = document.createElement("canvas");
+  canvas.width = swap ? img.naturalHeight : img.naturalWidth;
+  canvas.height = swap ? img.naturalWidth : img.naturalHeight;
+  const c = canvas.getContext("2d")!;
+  c.fillStyle = "#fff";
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.translate(canvas.width / 2, canvas.height / 2);
+  c.rotate((r * Math.PI) / 180);
+  c.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+  const out = canvas.toDataURL("image/png");
+  turned.set(key, out);
+  return out;
+}
 watch(
-  [at, () => p.follow, () => p.score.title, () => p.mode],
+  [currentSrc, rot],
+  async ([src, r]) => {
+    const job = ++turnJob;
+    if (!src) {
+      shown.value = "";
+      return;
+    }
+    if (!r) {
+      shown.value = src;
+      return;
+    }
+    shown.value = src;
+    try {
+      const out = await turnImage(src, r);
+      if (job === turnJob) shown.value = out;
+    } catch (e) {
+      writeLog("warn", "原谱旋转显示", e);
+    }
+  },
+  { immediate: true },
+);
+const sheetPos = (n: Note) => {
+  const pt = turnPoint(n.x ?? 0, n.y ?? 0, rot.value);
+  return {
+    left: pt.x * 100 + "%",
+    top: pt.y * 100 + "%",
+    "--color": colors[n.v % 8],
+  };
+};
+watch(
+  [at, () => p.follow, () => p.score.title, () => p.mode, rot],
   async () => {
     if (staff.value) {
       page.value = 0;
@@ -58,8 +117,9 @@ watch(
         ? Math.min(page.value, count.value - 1)
         : Math.floor((at.value - 1) / 8));
     await nextTick();
-    if (n?.y && host.value) {
-      let y = host.value.scrollHeight * n.y;
+    if (n?.y != null && host.value) {
+      const ny = turnPoint(n.x ?? 0.5, n.y, rot.value).y;
+      let y = host.value.scrollHeight * ny;
       if (
         y < host.value.scrollTop ||
         y > host.value.scrollTop + host.value.clientHeight * 0.75
@@ -92,17 +152,13 @@ const rows = computed(() =>
       @error="emit('error', $event)"
     />
     <div class="page" :style="{ width: zoom + '%' }" v-else-if="sheet.length">
-      <img :src="sheet[page]" alt="原谱" />
+      <img :src="shown" alt="原谱" />
       <button
         v-for="(n, i) in notes"
         :key="i"
         class="headnote"
         :class="{ lit: active(n), review }"
-        :style="{
-          left: n.x! * 100 + '%',
-          top: n.y! * 100 + '%',
-          '--color': colors[n.v % 8],
-        }"
+        :style="sheetPos(n)"
         :title="score.voices[n.v] + ' · ' + name(n.m)"
         @click="emit('select', n)"
       ></button>
