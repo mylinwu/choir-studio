@@ -10,9 +10,13 @@ win.mkdir(exist_ok=True)
 binary=app/'src-tauri/target/release'
 if not (win/'ChoirStudio.exe').exists():shutil.copyfile(binary/'choir-studio.exe',win/'ChoirStudio.exe')
 if not (win/'Audiveris').exists():shutil.copytree(binary/'Audiveris',win/'Audiveris')
+if not (win/'Audiveris'/'tessdata'/'eng.traineddata').exists():raise RuntimeError('缺少 OCR 语言数据')
+if subprocess.run(['git','status','--porcelain'],cwd=root,capture_output=True).stdout.strip():raise RuntimeError('请先提交源码更改')
+
 doc=root/'docs'
 info=out/'说明'
 info.mkdir(exist_ok=True)
+(info/'revision.txt').write_bytes(subprocess.check_output(['git','rev-parse','HEAD'],cwd=root))
 for n in ['14','11','13']:
     shutil.copy(next(doc.glob(n+'-*.md')),info)
 shutil.copyfile(app/'node_modules/mupdf/LICENSE',info/'AGPL-3.0.txt')
