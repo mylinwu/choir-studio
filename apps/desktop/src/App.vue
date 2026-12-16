@@ -60,6 +60,7 @@ import {
 } from "./core";
 import { blockers } from "./inference";
 import { invoke } from "@tauri-apps/api/core";
+import { flushLogs, logFailure, reportError } from "./logging";
 const only = ref(-1),
   engineReady = ref(false);
 const taps: number[] = [];
@@ -265,7 +266,7 @@ function change(notes: Note[], save = true) {
   try {
     check(next);
   } catch (e) {
-    lib.say(e);
+    lib.fail(e, "修改音符校验");
     return;
   }
   if (save) {
@@ -374,7 +375,7 @@ async function importPaths(paths: string[]) {
     photos.value = await loadPhotos(paths);
     show("排列乐谱照片");
   } catch (e) {
-    lib.say(e);
+    lib.fail(e, "读取乐谱照片");
   } finally {
     processing.value = false;
   }
@@ -389,7 +390,7 @@ async function mergePhotos() {
     clearPhotos();
     await lib.importFile(f, folder.value, force.value);
   } catch (e) {
-    lib.say(e);
+    lib.fail(e, "合并乐谱照片");
   } finally {
     processing.value = false;
   }
@@ -400,7 +401,7 @@ async function choose() {
     try {
       await importPaths(await lib.pick());
     } catch (e) {
-      lib.say(e);
+      lib.fail(e, "选择导入文件");
     }
   } else files.value?.click();
 }
@@ -501,7 +502,7 @@ function requestExport() {
     check(s.value!);
     if (blockers(s.value!).length) return lib.say(blockers(s.value!)[0]);
   } catch (e) {
-    lib.say(e);
+    lib.fail(e, "导出前校验");
     return;
   }
   if (issues.value.length && !approved.value)
@@ -544,7 +545,7 @@ onMounted(async () => {
     const saved = localStorage.getItem("export");
     if (saved) Object.assign(preset, JSON.parse(saved));
   } catch (e) {
-    lib.say(e);
+    lib.fail(e, "应用初始化");
   }
 });
 onUnmounted(() => {
@@ -552,6 +553,42 @@ onUnmounted(() => {
   unlisten?.();
   window.removeEventListener("keydown", shortcut);
   media.removeEventListener("change", changeTheme);
+});
+type LogInfo = {
+  path: string;
+  errors: number;
+  warnings: number;
+  bytes: number;
+};
+const logs = ref<LogInfo>();
+const logBusy = ref(false);
+const logInfoError = ref("");
+async function refreshLogs() {
+  if (!native) return;
+  logInfoError.value = "";
+  try {
+    await flushLogs();
+    logs.value = await invoke<LogInfo>("log_info");
+  } catch (e) {
+    logInfoError.value = "无法读取日志信息：" + String(e);
+    reportError(e, "读取日志信息");
+  }
+}
+async function openLogs() {
+  if (logBusy.value) return;
+  logBusy.value = true;
+  try {
+    await flushLogs();
+    await invoke("open_log_folder");
+    await refreshLogs();
+  } catch (e) {
+    lib.fail(e, "打开日志文件夹");
+  } finally {
+    logBusy.value = false;
+  }
+}
+watch(modal, (value) => {
+  if (value === "设置") void refreshLogs();
 });
 function savePreset() {
   localStorage.setItem("export", JSON.stringify(preset));
@@ -564,7 +601,7 @@ async function share(t: string) {
     await lib.share(t, include.value);
     show("");
   } catch (e) {
-    lib.say(e);
+    lib.fail(e, "分享工程");
   }
 }
 </script>
@@ -627,7 +664,7 @@ async function share(t: string) {
         v-for="a in recent"
         :key="a.id"
         :class="{ active: current === a.id }"
-        @click="lib.load(a.id).catch(lib.say)"
+        @click="lib.load(a.id).catch((e) => lib.fail(e, '打开工程'))"
       >
         <FileMusic /><span>{{ a.title }}</span>
       </button>
@@ -680,7 +717,7 @@ async function share(t: string) {
                 v-for="(a, i) in recent"
                 class="recent"
                 :key="a.id"
-                @click="lib.load(a.id).catch(lib.say)"
+                @click="lib.load(a.id).catch((e) => lib.fail(e, '打开工程'))"
               >
                 <div class="cover" :class="'cover' + i">
                   <svg viewBox="0 0 320 90" preserveAspectRatio="none">
@@ -762,10 +799,15 @@ async function share(t: string) {
             class="grid song"
             v-for="a in list"
             :key="a.id"
-            @dblclick="!a.trash && lib.load(a.id).catch(lib.say)"
+            @dblclick="
+              !a.trash && lib.load(a.id).catch((e) => lib.fail(e, '打开工程'))
+            "
           >
             <input type="checkbox" v-model="selected" :value="a.id" />
-            <button :disabled="a.trash" @click="lib.load(a.id).catch(lib.say)">
+            <button
+              :disabled="a.trash"
+              @click="lib.load(a.id).catch((e) => lib.fail(e, '打开工程'))"
+            >
               <FileMusic /><span>{{ a.title }}</span>
             </button>
             <span>{{ a.voices }} 声部</span><span>{{ a.key || "—" }}</span
@@ -943,7 +985,7 @@ async function share(t: string) {
               :only="only"
               @error="
                 (err) => {
-                  console.warn(err);
+                  reportError(err, '五线谱排版');
                   tab = '音符视图';
                   lib.say('五线谱排版失败，已切换音符视图');
                 }
@@ -1472,6 +1514,38 @@ async function share(t: string) {
               engineReady ? "本地识谱 · Audiveris 5.11" : "未找到本地识谱组件"
             }}<button @click="lib.clearCache">清理识谱缓存</button></label
           >
+          <div class="log-settings">
+            <div class="row">
+              <span>故障诊断日志</span>
+              <div class="spacer"></div>
+              <button :disabled="!native || logBusy" @click="openLogs">
+                <Folder :size="16" />{{ logBusy ? "正在打开…" : "打开日志文件夹" }}
+              </button>
+            </div>
+            <p v-if="logs" class="hint log-path">{{ logs.path }}</p>
+            <p v-if="logs" class="hint">
+              保留日志中：{{ logs.errors }} 条错误 · {{ logs.warnings }} 条警告
+              · {{ (logs.bytes / 1024).toFixed(1) }} KB
+              <button class="log-refresh" @click="refreshLogs">刷新统计</button>
+            </p>
+            <p class="hint">
+              {{
+                native
+                  ? "自动记录运行异常，最多保留约 12 MB。遇到问题后，请将此文件夹压缩发给开发者，并说明操作步骤和发生时间。"
+                  : "请在桌面版中打开本地日志文件夹。"
+              }}
+            </p>
+            <p class="hint">
+              日志仅保存在本机，不会自动上传；可能包含文件路径和错误详情，发送前可检查内容。
+            </p>
+            <p
+              v-if="logFailure || logInfoError"
+              class="hint log-error"
+              role="alert"
+            >
+              {{ logFailure || logInfoError }}
+            </p>
+          </div>
           <p class="hint">
             Choir Studio 0.2.0 · 本地离线版<br />空格播放 · 方向键切换小节 · A /
             B 循环<br />1–4 独奏 · 0 恢复合唱

@@ -148,9 +148,24 @@ fn recognize(
         .arg("--")
         .arg(&input)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .stdin(Stdio::null());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let stderr = child.stderr.take().unwrap();
+    let stderr_id = id.clone();
+    let errors = thread::spawn(move || {
+        for line in BufReader::new(stderr).split(b'\n').map_while(Result::ok) {
+            let text = String::from_utf8_lossy(&line);
+            if !text.trim().is_empty() {
+                let _ = crate::logging::record(
+                    "warn",
+                    &format!("audiveris.stderr.{stderr_id}"),
+                    &text,
+                    "",
+                );
+            }
+        }
+    });
     let log = child.stdout.take().unwrap();
     let reader = thread::spawn(move || {
         let mut pages = 0;
@@ -158,6 +173,21 @@ fn recognize(
         let mut failed = false;
         for line in BufReader::new(log).split(b'\n').map_while(Result::ok) {
             let l = String::from_utf8_lossy(&line);
+            if l.contains("WARN")
+                || l.contains("ERROR")
+                || l.contains("Exception")
+                || l.contains("Error processing")
+            {
+                let level = if l.contains("ERROR")
+                    || l.contains("Exception")
+                    || l.contains("Error processing")
+                {
+                    "error"
+                } else {
+                    "warn"
+                };
+                let _ = crate::logging::record(level, &format!("audiveris.stdout.{id}"), &l, "");
+            }
             if l.contains("Error processing stub") || l.contains("Sheet removed") {
                 failed = true
             }
@@ -188,6 +218,7 @@ fn recognize(
             let _ = child.kill();
             let _ = child.wait();
             let _ = reader.join();
+            let _ = errors.join();
             return Err("识谱已取消或超时".into());
         }
         if let Some(code) = child.try_wait().map_err(|e| e.to_string())? {
@@ -196,6 +227,7 @@ fn recognize(
         thread::sleep(Duration::from_millis(160))
     };
     let (pages, failed, staves) = reader.join().unwrap_or((0, true, 0));
+    let _ = errors.join();
     let mut paths = vec![];
     collect(&tmp, 4, &mut paths)?;
     paths.sort_by_key(|p| (p.to_string_lossy().len(), p.clone()));

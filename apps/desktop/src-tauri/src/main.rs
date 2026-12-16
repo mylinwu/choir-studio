@@ -5,6 +5,7 @@ use std::{
     ptr,
 };
 use tauri::Manager;
+mod logging;
 mod omr;
 type DB = *mut c_void;
 #[cfg_attr(windows, link(name = "winsqlite3"))]
@@ -95,18 +96,26 @@ async fn library(
         .map_err(|e| e.to_string())?
 }
 fn main() {
-    tauri::Builder::default()
+    logging::install_panic_hook();
+    let result = tauri::Builder::default()
+        .setup(|app| logging::init(app.handle()))
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            logging::write_log,
+            logging::log_info,
+            logging::open_log_folder,
             library,
             omr::start_recognition,
             omr::cancel_recognition,
             omr::get_engine_status,
             omr::clear_recognition_cache
         ])
-        .run(tauri::generate_context!())
-        .expect("启动失败");
+        .run(tauri::generate_context!());
+    if let Err(error) = result {
+        let _ = logging::record("error", "app.runtime", &error.to_string(), "");
+        panic!("启动失败：{error}");
+    }
 }
 #[test]
 fn roundtrip() {

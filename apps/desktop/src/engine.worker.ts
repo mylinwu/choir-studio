@@ -113,6 +113,6 @@ self.onmessage = async ({ data }) => {
     const buf = zipSync(files, { level: 0 });
     notify({ buf, format: "zip", ms: performance.now() - start }, [buf.buffer]);
   } catch (e) {
-    notify({ error: String(e) });
+    notify({ error: String(e), stack: e instanceof Error ? e.stack : "" });
   }
 };

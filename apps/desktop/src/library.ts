@@ -1,3 +1,4 @@
+import { reportError, writeLog } from "./logging";
 import { assess } from "./inference";
 import { photo, recognize } from "./recognition";
 import { defineStore } from "pinia";
@@ -78,7 +79,9 @@ export function job(
     });
     const fail = (e: any) => {
       worker.terminate();
-      reject(Error(e));
+      const error = Error(typeof e === "string" ? e : e.message);
+      if (e?.stack) error.stack = e.stack;
+      reject(error);
     };
     signal.onabort = () => fail("已取消");
     worker.onmessage = ({ data: m }) => {
@@ -86,13 +89,18 @@ export function job(
         progress(m.status, m.progress);
         return;
       }
-      if (m.error) fail(m.error);
+      if (m.error) fail({ message: m.error, stack: m.stack });
       else {
         worker.terminate();
         resolve(m);
       }
     };
-    worker.onerror = (e) => fail(e.message || "音频或识谱引擎加载失败");
+    worker.onerror = (e) =>
+      fail({
+        message: e.message || "音频或识谱引擎加载失败",
+        stack: `${e.filename}:${e.lineno}:${e.colno}`,
+      });
+    worker.onmessageerror = () => fail("引擎返回数据无法解析");
     if (signal.aborted) return fail("已取消");
     worker.postMessage({
       ...data,
@@ -117,6 +125,10 @@ export const useLibrary = defineStore("library", () => {
     toast = 0,
     controller = new AbortController(),
     timer = 0;
+  function fail(error: unknown, source = "曲库操作") {
+    reportError(error, source);
+    say(error);
+  }
   function say(s: any) {
     message.value = String(s).replace(/^(Error: )+/, "");
     clearTimeout(toast);
@@ -133,7 +145,10 @@ export const useLibrary = defineStore("library", () => {
         if (storeSong && sc) await db(id, enc(pack(sc, base)));
         await db("index", meta);
       })
-      .catch((e) => say("保存失败：" + e));
+      .catch((e) => {
+        reportError(e, "保存曲库");
+        say("保存失败：" + e);
+      });
     return pending;
   }
   async function init() {
@@ -205,6 +220,7 @@ export const useLibrary = defineStore("library", () => {
         progress.value = n;
       });
     } catch (e) {
+      if (!controller.signal.aborted) reportError(e, label);
       say(e);
     } finally {
       task.value = "";
@@ -250,6 +266,8 @@ export const useLibrary = defineStore("library", () => {
             check(s);
           } catch (e) {
             if (signal.aborted) return;
+            if (String(e) !== "Error: 需要增强识谱")
+              writeLog("warn", "快速识谱回退", e);
             if (!native)
               throw Error(
                 "此文件需要本地增强识谱，请在完整桌面版导入或使用 MusicXML",
@@ -277,8 +295,9 @@ export const useLibrary = defineStore("library", () => {
                     signal,
                   )
                 ).pages;
-              } catch {
+              } catch (e) {
                 if (signal.aborted) return;
+                writeLog("warn", "原稿预览失败", e);
               }
             }
             try {
@@ -293,6 +312,7 @@ export const useLibrary = defineStore("library", () => {
               );
             } catch (e) {
               if (signal.aborted || bytes === data || ext === "webp") throw e;
+              writeLog("warn", "增强图像识谱重试", e);
               report("增强图像未识别，正在重试原稿", 0.1);
               s = await recognize(data, ext, name, force, signal, report, true);
             }
@@ -379,7 +399,7 @@ export const useLibrary = defineStore("library", () => {
     clearCache: () =>
       invoke("clear_recognition_cache")
         .then(() => say("缓存已清理"))
-        .catch(say),
+        .catch((e) => fail(e, "清理识谱缓存")),
     enhance,
     items,
     folders,
@@ -391,6 +411,7 @@ export const useLibrary = defineStore("library", () => {
     task,
     message,
     say,
+    fail,
     progress,
     elapsed,
     run,

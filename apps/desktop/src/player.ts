@@ -223,7 +223,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       }
       if (!req.signal.aborted) begin();
     } catch (e) {
-      if (!req.signal.aborted) lib.say(e);
+      if (!req.signal.aborted) lib.fail(e, "播放音频");
     } finally {
       if (req === task) loading.value = false;
     }

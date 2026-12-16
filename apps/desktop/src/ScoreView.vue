@@ -16,7 +16,7 @@ const page = defineModel<number>("page", { required: true });
 const emit = defineEmits<{
   select: [n: Note];
   pages: [n: number];
-  error: [err: string];
+  error: [err: unknown];
 }>();
 const host = ref<HTMLElement>();
 const staff = computed(

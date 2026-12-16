@@ -754,3 +754,23 @@ hr {
     gap: 5px;
   }
 }
+.log-settings {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+.log-path {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.log-settings > .row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.log-settings .log-refresh {
+  font-size: 12px;
+  margin-left: 4px;
+}
+.log-error {
+  color: #c94444;
+}

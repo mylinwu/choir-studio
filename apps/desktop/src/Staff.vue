@@ -10,7 +10,7 @@ const p = defineProps<{
   focus: number;
   only: number;
 }>();
-const emit = defineEmits<{ select: [n: Note]; error: [reason: string] }>();
+const emit = defineEmits<{ select: [n: Note]; error: [reason: unknown] }>();
 const el = ref<HTMLDivElement>(),
   busy = ref(true);
 let generation = 0,
@@ -106,7 +106,7 @@ async function draw() {
     }
     light();
   } catch (err) {
-    if (current === generation) emit("error", String(err));
+    if (current === generation) emit("error", err);
   } finally {
     if (current === generation) busy.value = false;
   }
