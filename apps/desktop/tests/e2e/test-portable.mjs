@@ -32,7 +32,7 @@ const snap = async (name) =>
   p.screenshot({ path: "../../.artifacts/test/" + name + ".png" });
 try {
   await p.context().setOffline(true);await p.addInitScript(()=>{new MutationObserver(()=>{let t=document.querySelector('.toast')?.textContent;if(t&&window.lastT!==t){window.lastT=t;console.warn(t)}}).observe(document,{subtree:true,childList:true})});await p.goto((await import("node:url")).pathToFileURL(process.cwd()+"/../../release/ChoirStudio-Offline.html").href);
-  await p.locator(".song").nth(1).waitFor();
+  await p.locator("#query").waitFor();
   await snap("library");
   await upload(process.env.ONE);
   await p.locator(".headnote").first().waitFor();

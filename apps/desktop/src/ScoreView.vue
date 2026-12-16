@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from "vue";
+import Staff from "./Staff.vue";
 import { bar, colors, name, type Score, type Note } from "./core";
 const p = defineProps<{
   score: Score;
@@ -7,17 +8,16 @@ const p = defineProps<{
   zoom: number;
   follow: boolean;
   focus: number;
-  review: boolean;
+  review: boolean; mode:string;only:number;
 }>();
 const page = defineModel<number>("page", { required: true });
-const emit = defineEmits<{ select: [n: Note]; pages: [n: number] }>();
-const host = ref<HTMLElement>(),
-  xml = ref<HTMLElement>(),
-  fail = ref(false);
-const sheet = computed(() => p.score.pages),
+const emit = defineEmits<{ select: [n: Note]; pages: [n: number];error:[err:string] }>();
+const host=ref<HTMLElement>()
+const staff=computed(()=>p.mode==="五线谱"||p.review&&!p.score.pages.length)
+const sheet=computed(()=>p.mode==="音符视图"?[]:p.score.pages),
   notes = computed(() => p.score.notes.filter((n) => n.pg === page.value)),
   count = computed(
-    () => sheet.value.length || Math.ceil((p.score.bars.length - 1) / 8),
+    () => staff.value?1:sheet.value.length || Math.ceil((p.score.bars.length - 1) / 8),
   );
 const at = computed(() => bar(p.score, p.tick));
 const active = (n: Note) =>
@@ -27,9 +27,9 @@ const active = (n: Note) =>
   (p.focus < 0 || p.focus === n.v);
 watch(count, (c) => emit("pages", c), { immediate: true });
 watch(
-  [at, () => p.follow, () => p.score.title],
+  [at, () => p.follow, () => p.score.title,()=>p.mode],
   async () => {
-    if (!p.follow) return;
+    if(staff.value){page.value=0;return} if(!p.follow)return;
     const n = p.score.notes.find(
       (n) =>
         n.t >= p.score.bars[at.value - 1] &&
@@ -53,25 +53,6 @@ watch(
   },
   { immediate: true },
 );
-watch(
-  () => p.score.xml,
-  async (value) => {
-    if (!value) return;
-    await nextTick();
-    try {
-      const { OpenSheetMusicDisplay } = await import("opensheetmusicdisplay");
-      const os = new OpenSheetMusicDisplay(xml.value!, {
-        autoResize: false,
-        drawTitle: false,
-      });
-      await os.load(value);
-      os.render();
-    } catch {
-      fail.value = true;
-    }
-  },
-  { immediate: true },
-);
 const rows = computed(() =>
   p.score.bars
     .slice(
@@ -87,7 +68,7 @@ const rows = computed(() =>
 </script>
 <template>
   <div class="paper" ref="host">
-    <div class="page" :style="{ width: zoom + '%' }" v-if="sheet.length">
+    <Staff v-if="staff" v-bind="p" :only="review?-1:only" @select="emit('select',$event)" @error="emit('error',$event)"/><div class="page" :style="{ width: zoom + '%' }" v-else-if="sheet.length">
       <img :src="sheet[page]" alt="原谱" />
       <button
         v-for="(n, i) in notes"
@@ -126,7 +107,7 @@ const rows = computed(() =>
           </div>
         </div>
       </div>
-      <div v-if="score.xml && !fail" ref="xml" class="xml"></div>
+      
     </div>
   </div>
 </template>

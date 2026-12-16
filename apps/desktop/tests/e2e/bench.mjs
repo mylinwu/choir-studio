@@ -29,7 +29,7 @@ const snap = async (name) =>
   p.screenshot({ path: "../../.artifacts/test/" + name + ".png" });
 try {
   await p.goto("http://127.0.0.1:4198/");
-  await p.locator(".song").nth(1).waitFor();
+  await p.locator("#query").waitFor();
   await snap("library");
   const begin = performance.now();
   await upload(process.env.TWO);

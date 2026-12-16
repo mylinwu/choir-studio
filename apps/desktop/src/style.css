@@ -79,7 +79,7 @@ button.primary:hover:not(:disabled) {
   background: #1268b6;
   color: white;
 }
-svg {
+svg.lucide {
   width: 17px;
   height: 17px;
   stroke-width: 1.8;
@@ -433,7 +433,7 @@ header button {
   gap: 4px;
   color: var(--sub);
 }
-.toolbox button {
+.toolbox{flex-wrap:wrap}.toolbox select{max-width:100px}.toolbox button {
   padding: 5px 8px;
   font-size: 13px;
 }

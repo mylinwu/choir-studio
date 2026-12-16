@@ -58,7 +58,7 @@ import {
   type Note,
   type Score,
 } from "./core";
-import { unpack } from "./formats";
+const only=ref(-1);
 import ScoreView from "./ScoreView.vue";
 import { storeToRefs } from "pinia";
 const lib = useLibrary(),
@@ -215,7 +215,7 @@ function editAt(n: Note) {
   seek(n.t);
 }
 function change(notes: Note[], save = true) {
-  const next = { ...s.value!, notes };
+  const next = { ...s.value!, notes, revised:true };
   try {
     check(next);
   } catch (e) {
@@ -359,7 +359,7 @@ function changeTheme() {
 watch(theme, changeTheme, { immediate: true });
 watch(current, () => {
   page.value = 0;
-  tab.value = "乐谱";
+  tab.value = s.value?.pages.length?"原谱":"五线谱";only.value=-1;
   draft.value = undefined;
   undo.value = [];
   redo.value = [];
@@ -368,7 +368,7 @@ watch(current, () => {
   ui.value = "";
   right.value = true;
 });
-watch(tab, () => {
+watch(tab, () => {page.value=0;
   draft.value = undefined;
   right.value = true;
 });
@@ -404,13 +404,6 @@ onMounted(async () => {
   media.addEventListener("change", changeTheme);
   try {
     await lib.init();
-    if (!items.value.length)
-      for (let i of [1, 0]) {
-        const f = await fetch("./example" + i + ".choir");
-        const sample = unpack(new Uint8Array(await f.arrayBuffer())).s;
-        await lib.add(sample, "");
-        lib.close();
-      }
     if (native)
       unlisten = await getCurrentWebview().onDragDropEvent(({ payload }) => {
         drag.value = payload.type === "over" || payload.type === "enter";
@@ -716,7 +709,7 @@ async function share(t: string) {
               </div>
             </div>
           </div>
-          <p v-if="!list.length" class="empty">这里还没有歌曲</p>
+          <p v-if="!list.length" class="empty">这里还没有歌曲，拖入乐谱或导入示例 .choir 工程</p>
           <button
             v-if="pane !== '回收站'"
             class="muted"
@@ -750,7 +743,7 @@ async function share(t: string) {
             </div>
             <div class="row toolbox">
               <button
-                v-for="t in ['乐谱', '校对']"
+                v-for="t in [...(s.pages.length?['原谱']:[]),'五线谱','音符视图','校对']"
                 :key="t"
                 :class="{ chosen: tab === t }"
                 @click="tab = t"
@@ -765,7 +758,7 @@ async function share(t: string) {
               >{{ zoom }}%<button @click="zoom = Math.min(250, zoom + 10)">
                 ＋
               </button>
-              <button
+              <template v-if="pages>1"><button
                 :disabled="page === 0"
                 @click="
                   follow = false;
@@ -784,7 +777,7 @@ async function share(t: string) {
               >
                 <ChevronRight />
               </button>
-              <button :class="{ chosen: follow }" @click="follow = !follow">
+              </template><select v-if="tab==='五线谱'" v-model="only" aria-label="显示声部"><option :value="-1">全谱</option><option v-for="(v,i) in s.voices" :value="i">{{v}}</option></select><button :class="{ chosen: follow }" @click="follow = !follow">
                 跟随
               </button>
             </div>
@@ -795,7 +788,7 @@ async function share(t: string) {
               :zoom="zoom"
               :follow="follow"
               :focus="solo"
-              :review="tab === '校对'"
+              :mode="tab" :only="only" @error="(err)=>{console.warn(err);tab='音符视图';lib.say('五线谱排版失败，已切换音符视图')}" :review="tab === '校对'"
               v-model:page="page"
               @pages="pages = $event"
               @select="(n) => (tab === '校对' ? editAt(n) : seek(n.t))"
@@ -806,7 +799,7 @@ async function share(t: string) {
               class="resize reverse"
               @pointerdown="collapse('right', $event)"
             ></div>
-            <template v-if="tab === '乐谱'">
+            <template v-if="tab !== '校对'">
               <div class="row">
                 <b>声部</b>
                 <div class="spacer"></div>

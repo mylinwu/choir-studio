@@ -24,7 +24,7 @@ export type Score = {
   issues: string[];
   pages: string[];
   original?: string;
-  xml?: string;
+  xml?: string; revised?:boolean;meters?:{t:number,value:string}[];
 };
 export const satb = ["女高音", "女低音", "男高音", "男低音"];
 export const colors = [

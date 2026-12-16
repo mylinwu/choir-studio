@@ -4,7 +4,7 @@ import fs from "node:fs";
 for (let [i, f] of process.argv.slice(2).entries()) {
   const s = pdf(fs.readFileSync(f), i ? "Hallelujah" : "我家乃在天");
   fs.writeFileSync(
-    "public/example" + i + ".choir",
+    "../../resources/examples/example" + i + ".choir",
     zipSync({
       "manifest.json": strToU8('{"version":1}'),
       "score.json": strToU8(JSON.stringify(s)),
