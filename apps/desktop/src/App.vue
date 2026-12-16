@@ -58,7 +58,49 @@ import {
   type Note,
   type Score,
 } from "./core";
-const only=ref(-1);
+import { blockers } from "./inference";
+import { invoke } from "@tauri-apps/api/core";
+const only = ref(-1),
+  engineReady = ref(false);
+const taps: number[] = [];
+function tap() {
+  const t = performance.now();
+  if (t - (taps.at(-1) || 0) > 3000) taps.length = 0;
+  taps.push(t);
+  if (taps.length > 8) taps.shift();
+  if (taps.length >= 4)
+    field.value = String(
+      Math.max(
+        20,
+        Math.min(300, Math.round((60000 * (taps.length - 1)) / (t - taps[0]))),
+      ),
+    );
+  else lib.say("再点击 " + (4 - taps.length) + " 次");
+}
+function setMeter(e: Event) {
+  const score = s.value!,
+    meter = (e.target as HTMLSelectElement).value;
+  lib.edit({
+    ...score,
+    meter,
+    meters: [
+      { t: 0, value: meter },
+      ...(score.meters || []).filter((m) => m.t > 0),
+    ],
+    revised: true,
+    issues: score.issues.filter(
+      (x) => !x.startsWith("拍号不清") && !x.startsWith("未读到拍号"),
+    ),
+  });
+}
+function toggleBacking(i: number) {
+  const score = s.value!,
+    a = new Set(score.accompaniment || []);
+  if (a.has(i)) a.delete(i);
+  else a.add(i);
+  if (a.size === score.voices.length) return lib.say("请至少保留一条演唱声部");
+  lib.edit({ ...score, accompaniment: [...a] });
+}
 import ScoreView from "./ScoreView.vue";
 import { storeToRefs } from "pinia";
 const lib = useLibrary(),
@@ -192,6 +234,10 @@ function submit() {
   if (modal.value === "练习速度" && s.value && +val >= 20 && +val <= 300)
     lib.edit({
       ...s.value,
+      tempoSource: "manual",
+      issues: s.value.issues.filter(
+        (x) => !x.startsWith("未识别速度") && !x.startsWith("未读到数字速度"),
+      ),
       tempo: s.value.tempo.map((p, i) => (i ? p : { ...p, b: +val })),
     });
   persist();
@@ -215,7 +261,7 @@ function editAt(n: Note) {
   seek(n.t);
 }
 function change(notes: Note[], save = true) {
-  const next = { ...s.value!, notes, revised:true };
+  const next = { ...s.value!, notes, revised: true };
   try {
     check(next);
   } catch (e) {
@@ -259,7 +305,15 @@ function newNote() {
   };
   index.value = -1;
 }
-const map = ref({ start: 1, end: 1, source: 0, dest: 1, op: "同音齐唱" });
+const map = ref({
+  startBeat: 0,
+  endBeat: 0,
+  start: 1,
+  end: 1,
+  source: 0,
+  dest: 1,
+  op: "同音齐唱",
+});
 function mapRange() {
   const a = map.value,
     score = s.value!;
@@ -270,8 +324,20 @@ function mapRange() {
     a.source === a.dest
   )
     return lib.say("请检查小节范围和声部");
-  const l = score.bars[a.start - 1],
-    r = score.bars[a.end];
+  const l = score.bars[a.start - 1] + Math.round(a.startBeat * Q),
+    r =
+      a.endBeat > 0
+        ? score.bars[a.end - 1] + Math.round(a.endBeat * Q)
+        : score.bars[a.end];
+  if (
+    !Number.isSafeInteger(l) ||
+    !Number.isSafeInteger(r) ||
+    l >= r ||
+    l < score.bars[a.start - 1] ||
+    l >= score.bars[a.start] ||
+    r > score.bars[a.end]
+  )
+    return lib.say("请检查小节内的起止拍");
   const inside = (n: Note) => n.t >= l && n.t < r;
   const ns = score.notes.filter((n) => !inside(n) || n.v !== a.dest);
   if (a.op !== "休止")
@@ -287,10 +353,56 @@ function mapRange() {
   show("");
   go(a.start);
 }
+import { loadPhotos, photoBook, type SheetPhoto } from "./photos";
+const photos = ref<SheetPhoto[]>([]),
+  processing = ref(false);
+function clearPhotos() {
+  for (const p of photos.value) URL.revokeObjectURL(p.src);
+  photos.value = [];
+}
+function movePhoto(i: number, delta: number) {
+  const a = photos.value;
+  a.splice(i + delta, 0, ...a.splice(i, 1));
+}
+async function importPaths(paths: string[]) {
+  if (paths.length === 1)
+    return lib.importFile(paths[0], folder.value, force.value);
+  if (!paths.length || processing.value) return;
+  try {
+    processing.value = true;
+    clearPhotos();
+    photos.value = await loadPhotos(paths);
+    show("排列乐谱照片");
+  } catch (e) {
+    lib.say(e);
+  } finally {
+    processing.value = false;
+  }
+}
+async function mergePhotos() {
+  if (processing.value) return;
+  processing.value = true;
+  try {
+    const f = await photoBook(photos.value);
+    if (modal.value !== "排列乐谱照片") return;
+    show("");
+    clearPhotos();
+    await lib.importFile(f, folder.value, force.value);
+  } catch (e) {
+    lib.say(e);
+  } finally {
+    processing.value = false;
+  }
+}
 async function choose() {
   show("");
-  if (native) await lib.pick(folder.value, force.value);
-  else files.value?.click();
+  if (native) {
+    try {
+      await importPaths(await lib.pick());
+    } catch (e) {
+      lib.say(e);
+    }
+  } else files.value?.click();
 }
 function receive(file?: File) {
   drag.value = false;
@@ -359,7 +471,16 @@ function changeTheme() {
 watch(theme, changeTheme, { immediate: true });
 watch(current, () => {
   page.value = 0;
-  tab.value = s.value?.pages.length?"原谱":"五线谱";only.value=-1;
+  tab.value = s.value?.pages.length ? "原谱" : "五线谱";
+  only.value = -1;
+  const stored = localStorage.getItem("score-view-" + current.value);
+  if (
+    stored &&
+    (stored === "五线谱" ||
+      stored === "音符视图" ||
+      (stored === "原谱" && s.value?.pages.length))
+  )
+    tab.value = stored;
   draft.value = undefined;
   undo.value = [];
   redo.value = [];
@@ -368,13 +489,17 @@ watch(current, () => {
   ui.value = "";
   right.value = true;
 });
-watch(tab, () => {page.value=0;
+watch(tab, () => {
+  page.value = 0;
+  if (current.value && tab.value !== "校对")
+    localStorage.setItem("score-view-" + current.value, tab.value);
   draft.value = undefined;
   right.value = true;
 });
 function requestExport() {
   try {
     check(s.value!);
+    if (blockers(s.value!).length) return lib.say(blockers(s.value!)[0]);
   } catch (e) {
     lib.say(e);
     return;
@@ -392,7 +517,10 @@ function choosePreset(e: Event) {
   const k = (e.target as HTMLSelectElement).value;
   if (k) Object.assign(preset, JSON.parse(JSON.stringify(presets.value[k])));
 }
-watch(modal, () => (approved.value = false));
+watch(modal, (v) => {
+  approved.value = false;
+  if (v !== "排列乐谱照片" && !processing.value) clearPhotos();
+});
 watch(
   () => config.tone,
   (t) => (localStorage.tone = t),
@@ -404,12 +532,13 @@ onMounted(async () => {
   media.addEventListener("change", changeTheme);
   try {
     await lib.init();
+    if (native) engineReady.value = await invoke<boolean>("get_engine_status");
     if (native)
       unlisten = await getCurrentWebview().onDragDropEvent(({ payload }) => {
         drag.value = payload.type === "over" || payload.type === "enter";
         if (payload.type === "drop" && payload.paths[0]) {
           show("");
-          lib.importFile(payload.paths[0], folder.value, force.value);
+          void importPaths(payload.paths);
         }
       });
     const saved = localStorage.getItem("export");
@@ -430,6 +559,8 @@ function savePreset() {
 }
 async function share(t: string) {
   try {
+    if (t === "mid" && blockers(s.value!).length)
+      return lib.say("请先处理严重识谱问题");
     await lib.share(t, include.value);
     show("");
   } catch (e) {
@@ -449,7 +580,7 @@ async function share(t: string) {
       type="file"
       ref="files"
       hidden
-      accept=".pdf,.mxl,.xml,.musicxml,.midi,.mid,.choir"
+      accept=".pdf,.mxl,.xml,.musicxml,.midi,.mid,.choir,.jpg,.jpeg,.png,.bmp,.webp,.tif,.tiff"
       @change="
         receive(files?.files?.[0]);
         files!.value = '';
@@ -597,8 +728,7 @@ async function share(t: string) {
                   </svg>
                 </div>
                 <div>
-                  <strong>{{ a.title }}</strong
-                  ><small
+                  <strong>{{ a.title }}</strong><small
                     >{{ a.voices }} 声部　{{ a.key }}　♩ {{ a.time }}</small
                   >
                 </div>
@@ -709,7 +839,9 @@ async function share(t: string) {
               </div>
             </div>
           </div>
-          <p v-if="!list.length" class="empty">这里还没有歌曲，拖入乐谱或导入示例 .choir 工程</p>
+          <p v-if="!list.length" class="empty">
+            这里还没有歌曲，拖入乐谱或导入示例 .choir 工程
+          </p>
           <button
             v-if="pane !== '回收站'"
             class="muted"
@@ -730,20 +862,29 @@ async function share(t: string) {
                     s.author,
                     s.key,
                     s.meter,
-                    s.voices.length + " 声部",
+                    s.voices.length -
+                      (s.accompaniment?.length || 0) +
+                      " 声部" +
+                      (s.accompaniment?.length ? " + 伴奏" : ""),
                     bars + " 小节",
                   ]
                     .filter(Boolean)
                     .join("　·　")
                 }}
                 <button @click="show('练习速度', String(s.tempo[0].b))">
-                  ♩ {{ s.tempo[0].b }} <Pencil />
+                  {{ s.tempoSource === "inferred" ? "建议 " : "" }}♩
+                  {{ s.tempo[0].b }} <Pencil />
                 </button>
               </div>
             </div>
             <div class="row toolbox">
               <button
-                v-for="t in [...(s.pages.length?['原谱']:[]),'五线谱','音符视图','校对']"
+                v-for="t in [
+                  ...(s.pages.length ? ['原谱'] : []),
+                  '五线谱',
+                  '音符视图',
+                  '校对',
+                ]"
                 :key="t"
                 :class="{ chosen: tab === t }"
                 @click="tab = t"
@@ -758,26 +899,36 @@ async function share(t: string) {
               >{{ zoom }}%<button @click="zoom = Math.min(250, zoom + 10)">
                 ＋
               </button>
-              <template v-if="pages>1"><button
-                :disabled="page === 0"
-                @click="
-                  follow = false;
-                  page--;
-                "
+              <template v-if="pages > 1"
+                ><button
+                  :disabled="page === 0"
+                  @click="
+                    follow = false;
+                    page--;
+                  "
+                >
+                  <ChevronLeft />
+                </button>
+                {{ page + 1 }} / {{ pages }}
+                <button
+                  :disabled="page + 1 >= pages"
+                  @click="
+                    follow = false;
+                    page++;
+                  "
+                >
+                  <ChevronRight />
+                </button> </template
+              ><select
+                v-if="tab === '五线谱'"
+                v-model="only"
+                aria-label="显示声部"
               >
-                <ChevronLeft />
-              </button>
-              {{ page + 1 }} / {{ pages }}
-              <button
-                :disabled="page + 1 >= pages"
-                @click="
-                  follow = false;
-                  page++;
-                "
-              >
-                <ChevronRight />
-              </button>
-              </template><select v-if="tab==='五线谱'" v-model="only" aria-label="显示声部"><option :value="-1">全谱</option><option v-for="(v,i) in s.voices" :value="i">{{v}}</option></select><button :class="{ chosen: follow }" @click="follow = !follow">
+                <option :value="-1">全谱</option>
+                <option v-for="(v, i) in s.voices" :value="i">
+                  {{ v }}
+                </option></select
+              ><button :class="{ chosen: follow }" @click="follow = !follow">
                 跟随
               </button>
             </div>
@@ -788,7 +939,16 @@ async function share(t: string) {
               :zoom="zoom"
               :follow="follow"
               :focus="solo"
-              :mode="tab" :only="only" @error="(err)=>{console.warn(err);tab='音符视图';lib.say('五线谱排版失败，已切换音符视图')}" :review="tab === '校对'"
+              :mode="tab"
+              :only="only"
+              @error="
+                (err) => {
+                  console.warn(err);
+                  tab = '音符视图';
+                  lib.say('五线谱排版失败，已切换音符视图');
+                }
+              "
+              :review="tab === '校对'"
               v-model:page="page"
               @pages="pages = $event"
               @select="(n) => (tab === '校对' ? editAt(n) : seek(n.t))"
@@ -803,7 +963,12 @@ async function share(t: string) {
               <div class="row">
                 <b>声部</b>
                 <div class="spacer"></div>
-                <button class="muted" @click="reset"><RotateCcw />重置</button>
+                <label v-if="s.accompaniment?.length"
+                  ><input
+                    type="checkbox"
+                    v-model="config.keep"
+                  />保留伴奏</label
+                ><button class="muted" @click="reset"><RotateCcw />重置</button>
               </div>
               <div
                 class="channel"
@@ -813,7 +978,14 @@ async function share(t: string) {
                 :class="{ quiet: mute[i] || (solo >= 0 && solo !== i) }"
               >
                 <div class="row">
-                  <i class="dot"></i><b>{{ v }}</b>
+                  <i class="dot"></i><b>{{ v }}</b
+                  ><button
+                    :class="{ chosen: s.accompaniment?.includes(i) }"
+                    @click="toggleBacking(i)"
+                    title="切换人声或伴奏"
+                  >
+                    {{ s.accompaniment?.includes(i) ? "伴奏" : "人声" }}
+                  </button>
                   <div class="spacer"></div>
                   <button
                     :class="{ chosen: solo === i }"
@@ -872,13 +1044,36 @@ async function share(t: string) {
                 </button>
               </div>
               <p class="hint">
-                点击谱面音符修改。原谱保持不变，修订应用到播放与导出。
+                <span class="warn" v-for="msg in blockers(s)">{{ msg }}</span>
+                点击音符修改，原稿不变。{{ s.engine }}
               </p>
+              <label
+                >起始拍号<select :value="s.meter" @change="setMeter">
+                  <option
+                    v-for="m in [
+                      ...new Set([
+                        s.meter,
+                        '2/4',
+                        '3/4',
+                        '4/4',
+                        '2/2',
+                        '6/8',
+                        '9/8',
+                        '12/8',
+                      ]),
+                    ]"
+                  >
+                    {{ m }}
+                  </option>
+                </select></label
+              >
+              <p class="hint">修改拍号保留当前小节边界，请核对各拍时值。</p>
               <div class="row">
                 <button @click="newNote"><Plus />音符</button
                 ><button @click="show('新建声部')"><Plus />声部</button
                 ><button
                   @click="
+                    map.startBeat = map.endBeat = 0;
                     map.start = measure;
                     map.end = measure;
                     show('分配声部');
@@ -1053,7 +1248,51 @@ async function share(t: string) {
           <div class="spacer"></div>
           <button @click="show('')"><X /></button>
         </div>
-        <template v-if="modal === '导入乐谱'">
+        <template v-if="modal === '排列乐谱照片'">
+          <p class="hint">
+            从上到下按页码排列。旋转可纠正倒置，合并后使用本地识谱。
+          </p>
+          <div style="max-height: 45vh; overflow: auto">
+            <div
+              v-for="(p, i) in photos"
+              :key="p.src"
+              class="row"
+              style="margin-bottom: 12px"
+            >
+              <img
+                :src="p.src"
+                :style="{
+                  width: '72px',
+                  height: '72px',
+                  objectFit: 'contain',
+                  transform: 'rotate(' + p.rotation + 'deg)',
+                }"
+              />
+              <small style="flex: 1; overflow: hidden; text-overflow: ellipsis"
+                >{{ i + 1 }} · {{ p.name }}</small
+              >
+              <button
+                :disabled="i === 0 || processing"
+                @click="movePhoto(i, -1)"
+              >
+                上移
+              </button>
+              <button
+                :disabled="i + 1 === photos.length || processing"
+                @click="movePhoto(i, 1)"
+              >
+                下移
+              </button>
+              <button :disabled="processing" @click="p.rotation += 90">
+                旋转
+              </button>
+            </div>
+          </div>
+          <button class="primary" :disabled="processing" @click="mergePhotos">
+            {{ processing ? "正在合并" : "合并并识谱" }}
+          </button>
+        </template>
+        <template v-else-if="modal === '导入乐谱'">
           <button class="drop" @click="choose">
             <FileUp />将乐谱拖到这里，或选择文件<small
               >电子 PDF · MusicXML · MXL · MIDI · .choir</small
@@ -1072,20 +1311,24 @@ async function share(t: string) {
             </select></label
           >
           <p class="hint">
-            支持常见 MuseScore 和 Encore 电子谱。扫描件可通过本地 Audiveris
-            扩展转换。
+            {{
+              native
+                ? "可选择 PDF 或图片，多选 JPG、PNG 可以排序后识别为一首歌。"
+                : "图片和扫描件请使用完整桌面版。"
+            }}
           </p>
-          <button
-            v-if="native"
-            @click="
-              show('');
-              lib.scan(folder);
-            "
-          >
-            <FileMusic />扫描识谱（可选扩展）
-          </button>
+          <label v-if="native"
+            >强制增强识谱，跳过缓存<input type="checkbox" v-model="lib.enhance"
+          /></label>
         </template>
         <template v-else-if="modal === '导出练习音频'">
+          <p class="warn" v-for="msg in blockers(s!)">{{ msg }}</p>
+          <details v-if="issues.length">
+            <summary>查看 {{ issues.length }} 项校对提示</summary>
+            <div style="max-height: 150px; overflow: auto">
+              <p v-for="msg in issues">{{ msg }}</p>
+            </div>
+          </details>
           <label v-if="Object.keys(presets).length"
             >选择预设<select @change="choosePreset">
               <option value="">当前配置</option>
@@ -1103,10 +1346,19 @@ async function share(t: string) {
               ><input type="checkbox" v-model="preset.groups[i]" />　{{
                 group
               }}</span
-            ><small>{{ i ? s!.voices.length : 1 }} 个文件</small></label
+            ><small
+              >{{
+                i ? s!.voices.length - (s!.accompaniment?.length || 0) : 1
+              }}
+              个文件</small
+            ></label
           >
           <hr />
-          <label
+          <label v-if="s!.accompaniment?.length"
+            >附加伴奏版及纯伴奏<input
+              type="checkbox"
+              v-model="preset.groups[4]" /></label
+          ><label
             >音频格式<select v-model="preset.format">
               <option value="mp3">MP3</option>
               <option value="wav">WAV · 16 bit</option>
@@ -1140,7 +1392,7 @@ async function share(t: string) {
             <div class="spacer"></div>
             <button
               class="primary"
-              :disabled="!count || !!lib.task"
+              :disabled="!count || !!lib.task || !!blockers(s!).length"
               @click="requestExport"
             >
               <Download />导出 {{ count }} 个音频
@@ -1167,6 +1419,20 @@ async function share(t: string) {
             >起始小节<input type="number" v-model.number="map.start" /></label
           ><label
             >结束小节<input type="number" v-model.number="map.end"
+          /></label>
+          <label
+            >起始偏移（四分音符）<input
+              type="number"
+              step="0.25"
+              min="0"
+              v-model.number="map.startBeat"
+          /></label>
+          <label
+            >结束偏移（0 到小节末）<input
+              type="number"
+              step="0.25"
+              min="0"
+              v-model.number="map.endBeat"
           /></label>
           <label
             >从<select v-model.number="map.source">
@@ -1201,8 +1467,13 @@ async function share(t: string) {
               </option>
             </select></label
           >
+          <label v-if="native"
+            >{{
+              engineReady ? "本地识谱 · Audiveris 5.11" : "未找到本地识谱组件"
+            }}<button @click="lib.clearCache">清理识谱缓存</button></label
+          >
           <p class="hint">
-            Choir Studio 0.1.0 · 本地离线版<br />空格播放 · 方向键切换小节 · A /
+            Choir Studio 0.2.0 · 本地离线版<br />空格播放 · 方向键切换小节 · A /
             B 循环<br />1–4 独奏 · 0 恢复合唱
           </p>
           <p class="hint">
@@ -1211,6 +1482,9 @@ async function share(t: string) {
           </p>
         </template>
         <form v-else @submit.prevent="submit">
+          <button type="button" v-if="modal === '练习速度'" @click="tap">
+            跟拍测速 · 连续点击至少四次
+          </button>
           <select v-if="modal === '移动到'" v-model="field">
             <option value="">我的歌曲</option>
             <option v-for="f in folders">{{ f }}</option>

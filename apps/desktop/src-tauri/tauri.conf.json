@@ -1,6 +1,6 @@
 {
   "productName": "Choir Studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "studio.choir.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -38,6 +38,7 @@
   },
   "bundle": {
     "active": true,
+    "resources":{"../../../.artifacts/omr/Audiveris/":"Audiveris/"},
     "targets": "all",
     "windows": {
       "nsis": {

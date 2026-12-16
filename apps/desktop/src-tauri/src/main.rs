@@ -74,7 +74,21 @@ async fn library(
     key: String,
     value: Option<String>,
 ) -> Result<String, String> {
-    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let mut dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    if std::env::var_os("CHOIR_TEST_PROFILE").is_some() {
+        dir = dir
+            .join("test-profile")
+            .join(std::process::id().to_string());
+    }
+    if value.is_some()
+        && dir.join("library.sqlite").is_file()
+        && !dir.join("pre-v2.sqlite").exists()
+    {
+        let tmp = dir.join("pre-v2.tmp");
+        std::fs::copy(dir.join("library.sqlite"), &tmp)
+            .and_then(|_| std::fs::rename(tmp, dir.join("pre-v2.sqlite")))
+            .map_err(|e| e.to_string())?;
+    }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || access(&dir.join("library.sqlite"), &key, value))
         .await
@@ -86,8 +100,10 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             library,
-            omr::scan_score,
-            omr::cancel_scan
+            omr::start_recognition,
+            omr::cancel_recognition,
+            omr::get_engine_status,
+            omr::clear_recognition_cache
         ])
         .run(tauri::generate_context!())
         .expect("启动失败");

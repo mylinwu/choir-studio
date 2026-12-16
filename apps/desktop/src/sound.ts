@@ -85,7 +85,15 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
         met(Math.round(R * clock.sec(t)), t === 0);
     if (opt.click)
       for (let i = 0; i < s.bars.length - 1; i++)
-        for (let t = s.bars[i]; t < s.bars[i + 1]; t += unit)
+        for (
+          let t = s.bars[i];
+          t < s.bars[i + 1];
+          t +=
+            (Q * 4) /
+            (Number(s.meters?.findLast((m) => m.t <= t)?.value.split("/")[1]) ||
+              Number(s.meter.split("/")[1]) ||
+              4)
+        )
           met(at(t), s.bars[i] === t);
   }
   return { tracks, click, pad };
@@ -130,28 +138,46 @@ export function wav(pcm: Int16Array) {
   a.set(new Uint8Array(pcm.buffer), 44);
   return a;
 }
-export function variants(voices: string[], groups: boolean[]) {
+export function variants(
+  voices: string[],
+  groups: boolean[],
+  backing: number[] = [],
+) {
   const files: { path: string; gains: number[] }[] = [];
   if (groups[0])
     files.push({ path: "00-完整合唱/完整合唱", gains: voices.map(() => 1) });
   ["独立声部", "突出声部", "缺声部练习"].forEach((g, j) => {
     if (groups[j + 1])
-      voices.forEach((v, i) =>
-        files.push({
-          path:
-            "0" +
-            (j + 1) +
-            "-" +
-            g +
-            "/" +
-            (i + 1) +
-            "-" +
-            v.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_"),
-          gains: voices.map((_, k) =>
-            j === 2 ? +(k !== i) : k === i ? 1 : j === 1 ? 0.2 : 0,
-          ),
-        }),
+      voices.forEach(
+        (v, i) =>
+          !backing.includes(i) &&
+          files.push({
+            path:
+              "0" +
+              (j + 1) +
+              "-" +
+              g +
+              "/" +
+              (i + 1) +
+              "-" +
+              v.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_"),
+            gains: voices.map((_, k) =>
+              j === 2 ? +(k !== i) : k === i ? 1 : j === 1 ? 0.2 : 0,
+            ),
+          }),
       );
   });
+  for (const f of files) for (const v of backing) f.gains[v] = 0;
+  if (groups[4] && backing.length) {
+    for (const f of [...files])
+      files.push({
+        path: "05-含伴奏/" + f.path,
+        gains: f.gains.map((g, i) => (backing.includes(i) ? 0.4 : g)),
+      });
+    files.push({
+      path: "04-伴奏/钢琴伴奏",
+      gains: voices.map((_, v) => +backing.includes(v)),
+    });
+  }
   return files;
 }

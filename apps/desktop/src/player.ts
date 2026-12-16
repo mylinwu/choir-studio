@@ -7,9 +7,11 @@ const clean = (s: Score) => ({
   pages: [],
   xml: undefined,
   original: undefined,
+  image: undefined,
 });
 export function usePlayer(lib: ReturnType<typeof useLibrary>) {
   const config = reactive({
+    keep: false,
     speed: 100,
     shift: 0,
     tone: "柔和钢琴",
@@ -44,7 +46,10 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       g.gain.setTargetAtTime(
         i === vol.value.length
           ? 0.65
-          : mute.value[i] || (solo.value >= 0 && i !== solo.value)
+          : mute.value[i] ||
+              (solo.value >= 0 &&
+                i !== solo.value &&
+                !(config.keep && lib.score?.accompaniment?.includes(i)))
             ? 0
             : vol.value[i] /
               100 /
@@ -54,7 +59,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       ),
     );
   }
-  watch([vol, mute, solo], apply, { deep: true });
+  watch([vol, mute, solo, () => config.keep], apply, { deep: true });
   function stop() {
     task?.abort();
     task = undefined;
@@ -101,7 +106,10 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       from.value = 1;
       to.value = (lib.score?.bars.length ?? 2) - 1;
       tick.value = 0;
-      vol.value = lib.score?.voices.map(() => 100) ?? [];
+      vol.value =
+        lib.score?.voices.map((_, i) =>
+          lib.score?.accompaniment?.includes(i) ? 40 : 100,
+        ) ?? [];
       mute.value = vol.value.map(() => false);
       if (id && lib.score) {
         const saved = JSON.parse(
@@ -240,12 +248,15 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     mute.value.fill(false);
   }
   const preset = reactive({
-    groups: [true, true, false, false],
+    groups: [true, true, false, false, false],
     format: "mp3",
     bitrate: 192,
   });
   const count = computed(() =>
-    lib.score ? variants(lib.score.voices, preset.groups).length : 0,
+    lib.score
+      ? variants(lib.score.voices, preset.groups, lib.score.accompaniment)
+          .length
+      : 0,
   );
   function exportAudio() {
     const s = lib.score!;

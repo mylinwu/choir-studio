@@ -1,3 +1,5 @@
+import { assess } from "./inference";
+import { photo, recognize } from "./recognition";
 import { defineStore } from "pinia";
 import { ref, shallowRef, computed, toRaw } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -116,7 +118,7 @@ export const useLibrary = defineStore("library", () => {
     controller = new AbortController(),
     timer = 0;
   function say(s: any) {
-    message.value = String(s);
+    message.value = String(s).replace(/^(Error: )+/, "");
     clearTimeout(toast);
     toast = window.setTimeout(() => (message.value = ""), 6500);
   }
@@ -210,6 +212,7 @@ export const useLibrary = defineStore("library", () => {
       elapsed.value = (performance.now() - now) / 1000;
     }
   }
+  const enhance = ref(false);
   async function importFile(file: File | string, folder = "", force = false) {
     const title =
       typeof file === "string" ? file.split(/[\\/]/).pop()! : file.name;
@@ -228,47 +231,128 @@ export const useLibrary = defineStore("library", () => {
       const name = title.replace(/\.[^.]+$/, "");
       if (/\.choir$/i.test(title)) {
         ({ s, base } = unpack(data));
-      } else if (/\.pdf$/i.test(title))
-        s = (
-          await job({ type: "pdf", bytes: data, title: name }, report, signal)
-        ).score;
-      else if (/\.midi?$/i.test(title)) s = midi(data, name, force);
-      else if (/\.(xml|musicxml|mxl)$/i.test(title))
-        s = musicxml(data, name, force);
-      else
-        throw Error(
-          "暂不支持该文件，请选择电子 PDF、MusicXML、MXL、MIDI 或 .choir",
-        );
-      if (/\.pdf$/i.test(title)) s.original = enc(data);
+      } else {
+        const ext = title.split(".").pop()!.toLowerCase();
+        if (
+          ext === "pdf" ||
+          ["jpg", "jpeg", "png", "bmp", "webp", "tiff", "tif"].includes(ext)
+        ) {
+          try {
+            if (ext !== "pdf" || (enhance.value && native))
+              throw Error("需要增强识谱");
+            s = (
+              await job(
+                { type: "pdf", bytes: data, title: name },
+                report,
+                signal,
+              )
+            ).score;
+            check(s);
+          } catch (e) {
+            if (signal.aborted) return;
+            if (!native)
+              throw Error(
+                "此文件需要本地增强识谱，请在完整桌面版导入或使用 MusicXML",
+              );
+            let pages: string[] = [],
+              bytes: Uint8Array = data,
+              kind = ext,
+              low = false,
+              staves = 0;
+            if (!["pdf", "tif", "tiff"].includes(ext)) {
+              const result = await photo(data);
+              pages = result.pages;
+              staves = result.staffCount;
+              low = result.low;
+              if (result.angle !== 0 || ext !== "png") {
+                bytes = result.clean;
+                kind = "png";
+              }
+            } else {
+              try {
+                pages = (
+                  await job(
+                    { type: "preview", bytes: data, ext },
+                    report,
+                    signal,
+                  )
+                ).pages;
+              } catch {
+                if (signal.aborted) return;
+              }
+            }
+            try {
+              s = await recognize(
+                bytes,
+                kind,
+                name,
+                force,
+                signal,
+                report,
+                enhance.value,
+              );
+            } catch (e) {
+              if (signal.aborted || bytes === data || ext === "webp") throw e;
+              report("增强图像未识别，正在重试原稿", 0.1);
+              s = await recognize(data, ext, name, force, signal, report, true);
+            }
+            if (s.recognizedSystems && staves > s.recognizedSystems)
+              s.blocked = [
+                "疑似漏识谱表（检测到 " +
+                  staves +
+                  " 行，识别到 " +
+                  s.recognizedSystems +
+                  " 行），请核对原稿或重新导入",
+              ];
+            s.pages = pages;
+            if (pages.length > 1 && s.recognizedPages !== pages.length)
+              s.blocked = ["识谱页面与原稿页数不符，请检查封面或缺页"];
+            if (low) s.issues.push("图片分辨率偏低，建议用清晰原件重拍");
+          }
+          if (ext === "pdf") s.original = enc(data);
+          else {
+            s.image = enc(data);
+            s.imageExt = ext;
+          }
+        } else if (/^(mid|midi)$/.test(ext)) s = midi(data, name, force);
+        else if (/^(xml|mxl|musicxml)$/.test(ext))
+          s = musicxml(data, name, force);
+        else throw Error("文件格式不支持，请选择乐谱、图片或 .choir");
+        assess(s);
+        s.recognitionMs = Math.round(elapsed.value * 1000) || s.recognitionMs;
+      }
       if (!signal.aborted) {
         await add(s, folder, base);
         say("已导入 " + s.title + " · " + (s.bars.length - 1) + " 小节");
       }
     });
   }
-  async function scan(folder: string) {
-    await run("本地扫描识谱", async (signal) => {
-      signal.onabort = () => {
-        void invoke("cancel_scan");
-      };
-      const data = await invoke<ArrayBuffer>("scan_score");
-      if (!signal.aborted) {
-        const s = musicxml(new Uint8Array(data), "扫描乐谱");
-        s.issues.push("扫描识别结果需逐小节校对");
-        await add(s, folder);
-      }
-    });
-  }
-  async function pick(folder: string, force: boolean) {
+  async function pick() {
     const path = await open({
+      multiple: true,
       filters: [
         {
           name: "乐谱",
-          extensions: ["pdf", "musicxml", "xml", "mxl", "mid", "midi", "choir"],
+          extensions: [
+            "pdf",
+            "jpg",
+            "jpeg",
+            "png",
+            "bmp",
+            "webp",
+            "tiff",
+            "tif",
+            "musicxml",
+            "xml",
+            "mxl",
+            "mid",
+            "midi",
+            "choir",
+          ],
         },
       ],
     });
-    if (path) await importFile(path, folder, force);
+    return path || [];
   }
   function edit(s: Score) {
     score.value = s;
@@ -292,7 +376,11 @@ export const useLibrary = defineStore("library", () => {
   }
   return {
     init,
-    scan,
+    clearCache: () =>
+      invoke("clear_recognition_cache")
+        .then(() => say("缓存已清理"))
+        .catch(say),
+    enhance,
     items,
     folders,
     current,

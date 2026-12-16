@@ -1,3 +1,4 @@
+import { inferMeter, suggestTempo } from "./inference";
 import { unzipSync, zipSync, strToU8, strFromU8 } from "fflate";
 import MidiLib from "@tonejs/midi";
 import {
@@ -28,19 +29,40 @@ export function pack(s: Score, baseline?: Score, source = true) {
     extra["sources/original.pdf"] = Uint8Array.from(atob(s.original), (c) =>
       c.charCodeAt(0),
     );
+  if (source && s.image)
+    extra["sources/image"] = Uint8Array.from(atob(s.image), (c) =>
+      c.charCodeAt(0),
+    );
   return zipSync(
     {
       ...extra,
-      "manifest.json": json({ version: 1, title: s.title }),
+      "manifest.json": json({ version: 2, title: s.title }),
+      "mappings.json": json({
+        voices: s.voices,
+        accompaniment: s.accompaniment ?? [],
+      }),
+      "recognition.json": json({
+        engine: s.engine,
+        issues: s.issues,
+        tempoSource: s.tempoSource,
+        meters: s.meters,
+      }),
       "score.json": json({
         ...s,
         original: undefined,
+        image: undefined,
         pages: source ? s.pages : [],
         xml: source ? s.xml : undefined,
       }),
       "corrections.json": json(
         baseline
-          ? { ...baseline, original: undefined, pages: [], xml: undefined }
+          ? {
+              ...baseline,
+              image: undefined,
+              original: undefined,
+              pages: [],
+              xml: undefined,
+            }
           : null,
       ),
     },
@@ -50,10 +72,17 @@ export function pack(s: Score, baseline?: Score, source = true) {
 export function unpack(data: Uint8Array) {
   const z = readZip(data);
   const obj = (key: string) => JSON.parse(strFromU8(z[key + ".json"]));
-  if (obj("manifest").version !== 1) throw Error("工程版本不兼容");
+  if (![1, 2].includes(obj("manifest").version)) throw Error("工程版本不兼容");
   const s: Score = obj("score"),
     base: Score | null = obj("corrections");
   check(s);
+  if (z["sources/image"]) {
+    const a = z["sources/image"];
+    let str = "";
+    for (let i = 0; i < a.length; i += 16384)
+      str += String.fromCharCode(...a.subarray(i, i + 16384));
+    s.image = btoa(str);
+  }
   const file = z["sources/original.pdf"];
   if (file) {
     let a = "";
@@ -71,7 +100,10 @@ export function toMidi(s: Score) {
     ticks = (n: number) => Math.round((n * file.header.ppq) / Q);
   file.header.tempos = s.tempo.map((a) => ({ ticks: ticks(a.t), bpm: a.b }));
   file.header.timeSignatures = [
-    { ticks: 0, timeSignature: s.meter.split("/").map(Number) },
+    ...(s.meters?.length ? s.meters : [{ t: 0, value: s.meter }]).map((m) => ({
+      ticks: ticks(m.t),
+      timeSignature: m.value.split("/").map(Number),
+    })),
   ];
   file.header.update();
   const ns = events(s);
@@ -128,6 +160,15 @@ export function midi(data: Uint8Array, title: string, force = false) {
         m: n.midi,
       });
   }
+  s.engine = "MIDI";
+  s.issues.push("MIDI 五线谱按演奏时间重绘，请核对节奏与弱起");
+  if (!m.header.tempos.length) s.issues.push("未识别速度，MIDI 暂用 120 BPM");
+  if (!m.header.timeSignatures.length)
+    s.issues.push("未读到拍号，暂按 4/4 划分小节");
+  s.meters = m.header.timeSignatures.map((x) => ({
+    t: ticks(x.ticks),
+    value: x.timeSignature.join("/"),
+  }));
   s.tempo = [{ t: 0, b: 120 }];
   for (let p of m.header.tempos) {
     let t = ticks(p.ticks);
@@ -167,6 +208,8 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
   if (doc.documentElement.localName !== "score-partwise")
     throw Error("需要分谱格式的 MusicXML");
   s.xml = xml;
+  s.engine = "MusicXML";
+  s.meters = [];
   s.author = doc.querySelector("creator")?.textContent || "";
   s.title =
     doc.querySelector("work-title,movement-title")?.textContent || title;
@@ -210,6 +253,11 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
           div = +get("divisions") || div;
           if (get("beats") && +get("beats") > 0 && +get("beat-type") > 0) {
             beats = (4 * +get("beats")) / +get("beat-type");
+            if (!pi)
+              s.meters.push({
+                t: start,
+                value: get("beats") + "/" + get("beat-type"),
+              });
             if (!mi) s.meter = get("beats") + "/" + get("beat-type");
           }
           if (get("fifths") && !mi)
@@ -241,8 +289,22 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
         }
         if (a.localName === "direction" || a.localName === "sound") {
           const sound = a.localName === "sound" ? a : a.querySelector("sound");
-          const bpm = Number(sound?.getAttribute("tempo") || get("per-minute"));
-          if (bpm > 0)
+          const beat =
+            (
+              {
+                whole: 4,
+                half: 2,
+                quarter: 1,
+                eighth: 0.5,
+                "16th": 0.25,
+              } as Record<string, number>
+            )[get("beat-unit")] || 1;
+          const bpm =
+            Number(sound?.getAttribute("tempo")) ||
+            Number(get("per-minute")) *
+              beat *
+              (a.querySelector("beat-unit-dot") ? 1.5 : 1);
+          if (bpm >= 10 && bpm <= 400)
             tempos.set(
               start + Math.round(((t + +get("offset")) * Q) / div),
               bpm,
@@ -320,7 +382,17 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
         s.issues.push(names + " 第 " + (mi + 1) + " 小节时值不齐");
     }
   }
-  if (!tempos.has(0)) tempos.set(0, 100);
+  if (!s.meters.some((m) => !m.t)) inferMeter(s);
+  if (!tempos.has(0)) {
+    const b = suggestTempo(
+      Array.from(doc.querySelectorAll("direction words"))
+        .map((m) => m.textContent)
+        .join(" "),
+    );
+    tempos.set(0, b);
+    s.tempoSource = "inferred";
+    s.issues.push("未识别速度，建议 " + b + " BPM");
+  } else s.tempoSource = "original";
   s.tempo = [...tempos].sort((a, b) => a[0] - b[0]).map(([t, b]) => ({ t, b }));
   if (doc.querySelector("ending,[dacapo],[dalsegno],[tocoda]"))
     s.issues.push("存在复杂跳转，暂按书写顺序，请核对");

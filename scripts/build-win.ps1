@@ -1,6 +1,8 @@
-param([switch]$Offline)
+﻿param([switch]$Offline)
 $ErrorActionPreference='Stop'
 Set-Location "$PSScriptRoot/../apps/desktop"
+py -3 ../../scripts/prepare-engine.py
+if($LASTEXITCODE){throw "增强识谱运行时准备失败"}
 npm ci --no-audit --no-fund
 if($LASTEXITCODE){throw "依赖安装失败"}
 npm test

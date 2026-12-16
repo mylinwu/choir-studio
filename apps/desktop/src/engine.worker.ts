@@ -8,6 +8,37 @@ self.onmessage = async ({ data }) => {
   try {
     const { type, s, config, groups, format, bitrate, bytes, title } = data;
     const start = performance.now();
+    if (type === "preview") {
+      const m = await import("mupdf");
+      const doc = m.Document.openDocument(
+        bytes,
+        data.ext === "pdf" ? "application/pdf" : "image/tiff",
+      );
+      const pages: string[] = [];
+      try {
+        if (doc.countPages() > 150) throw Error("请分册导入");
+        for (let i = 0; i < doc.countPages(); i++) {
+          const p = doc.loadPage(i),
+            [, , w, h] = p.getBounds(),
+            scale = Math.min(1200 / w, 1700 / h);
+          const pix = p.toPixmap(
+            m.Matrix.scale(scale, scale),
+            m.ColorSpace.DeviceGray,
+          );
+          const b = pix.asPNG();
+          let str = "";
+          for (let j = 0; j < b.length; j += 16384)
+            str += String.fromCharCode(...b.subarray(j, j + 16384));
+          pages.push("data:image/png;base64," + btoa(str));
+          pix.destroy();
+          p.destroy();
+        }
+      } finally {
+        doc.destroy();
+      }
+      notify({ pages });
+      return;
+    }
     if (type === "pdf") {
       const { pdf } = await import("./pdf");
       const score = pdf(bytes, title, (n) =>
@@ -31,7 +62,7 @@ self.onmessage = async ({ data }) => {
       );
       return;
     }
-    const list = variants(s.voices, groups);
+    const list = variants(s.voices, groups, s.accompaniment);
     if (!list.length) throw Error("请至少选择一项");
     const encoder = format === "mp3" ? await createMp3Encoder() : null;
     const files: Record<string, Uint8Array> = {};

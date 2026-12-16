@@ -8,16 +8,28 @@ const p = defineProps<{
   zoom: number;
   follow: boolean;
   focus: number;
-  review: boolean; mode:string;only:number;
+  review: boolean;
+  mode: string;
+  only: number;
 }>();
 const page = defineModel<number>("page", { required: true });
-const emit = defineEmits<{ select: [n: Note]; pages: [n: number];error:[err:string] }>();
-const host=ref<HTMLElement>()
-const staff=computed(()=>p.mode==="五线谱"||p.review&&!p.score.pages.length)
-const sheet=computed(()=>p.mode==="音符视图"?[]:p.score.pages),
+const emit = defineEmits<{
+  select: [n: Note];
+  pages: [n: number];
+  error: [err: string];
+}>();
+const host = ref<HTMLElement>();
+const staff = computed(
+  () =>
+    p.mode === "五线谱" ||
+    (p.review && (!p.score.pages.length || p.score.engine === "Audiveris")),
+);
+const sheet = computed(() => (p.mode === "音符视图" ? [] : p.score.pages)),
   notes = computed(() => p.score.notes.filter((n) => n.pg === page.value)),
-  count = computed(
-    () => staff.value?1:sheet.value.length || Math.ceil((p.score.bars.length - 1) / 8),
+  count = computed(() =>
+    staff.value
+      ? 1
+      : sheet.value.length || Math.ceil((p.score.bars.length - 1) / 8),
   );
 const at = computed(() => bar(p.score, p.tick));
 const active = (n: Note) =>
@@ -27,9 +39,13 @@ const active = (n: Note) =>
   (p.focus < 0 || p.focus === n.v);
 watch(count, (c) => emit("pages", c), { immediate: true });
 watch(
-  [at, () => p.follow, () => p.score.title,()=>p.mode],
+  [at, () => p.follow, () => p.score.title, () => p.mode],
   async () => {
-    if(staff.value){page.value=0;return} if(!p.follow)return;
+    if (staff.value) {
+      page.value = 0;
+      return;
+    }
+    if (!p.follow) return;
     const n = p.score.notes.find(
       (n) =>
         n.t >= p.score.bars[at.value - 1] &&
@@ -68,7 +84,14 @@ const rows = computed(() =>
 </script>
 <template>
   <div class="paper" ref="host">
-    <Staff v-if="staff" v-bind="p" :only="review?-1:only" @select="emit('select',$event)" @error="emit('error',$event)"/><div class="page" :style="{ width: zoom + '%' }" v-else-if="sheet.length">
+    <Staff
+      v-if="staff"
+      v-bind="p"
+      :only="review ? -1 : only"
+      @select="emit('select', $event)"
+      @error="emit('error', $event)"
+    />
+    <div class="page" :style="{ width: zoom + '%' }" v-else-if="sheet.length">
       <img :src="sheet[page]" alt="原谱" />
       <button
         v-for="(n, i) in notes"
@@ -107,7 +130,6 @@ const rows = computed(() =>
           </div>
         </div>
       </div>
-      
     </div>
   </div>
 </template>

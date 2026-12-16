@@ -1,3 +1,5 @@
+import { legacyChoir } from "./type3.ts";
+import { vector } from "./vector.ts";
 import * as mupdf from "mupdf";
 import { empty, Q, satb, type Note, type Score } from "./core.ts";
 type Glyph = { k: number; x: number; y: number; size: number };
@@ -13,6 +15,8 @@ export function scan(p: mupdf.Page) {
   const g: Glyph[] = [],
     paths: Shape[] = [],
     text: { word: string; x: number; y: number }[] = [];
+  const type3: Glyph[] = [],
+    lines: Shape[] = [];
   let encore = false;
   function path(a: mupdf.Path, m: mupdf.Matrix, fill: boolean) {
     let x = Infinity,
@@ -28,9 +32,22 @@ export function scan(p: mupdf.Page) {
       r = Math.max(l, r);
       b = Math.max(t, b);
     }
+    let px = 0,
+      py = 0;
+    function move(u: number, v: number) {
+      point(u, v);
+      px = u * m[0] + v * m[2] + m[4];
+      py = u * m[1] + v * m[3] + m[5];
+    }
     a.walk({
-      moveTo: point,
-      lineTo: point,
+      moveTo: move,
+      lineTo(u, v) {
+        const a = px,
+          b = py;
+        move(u, v);
+        if (!fill && Math.abs(py - b) > 10)
+          lines.push({ x: a, y: b, r: px, b: py, fill, curve });
+      },
       curveTo(u, v, w, z, l, t) {
         curve = true;
         point(u, v);
@@ -56,6 +73,7 @@ export function scan(p: mupdf.Page) {
             y = a[5],
             size = Math.hypot(a[0], a[1]);
           let legacy = f.getName().includes("Anastasia");
+          if (/^T\d+$/.test(f.getName())) type3.push({ k: gid, x, y, size });
           if (legacy) encore = true;
           if (legacy || (u >= 0xe000 && u <= 0xf8ff))
             g.push({ x, y, size, k: legacy ? gid : u });
@@ -81,7 +99,7 @@ export function scan(p: mupdf.Page) {
   p.run(dev, mupdf.Matrix.identity);
   dev.close();
   dev.destroy();
-  return { g, paths, text, encore };
+  return { g, paths, text, encore, type3, lines };
 }
 const keyNames = [
   "C♭",
@@ -122,6 +140,10 @@ const lengths: Record<number, number> = {
   0xe4e6: 0.5,
   0xe4e7: 0.25,
 };
+function numTempo(text: { word: string }[]) {
+  const n = text.map((a) => a.word.match(/=\s*(\d{2,3})/)).find(Boolean);
+  return n ? +n[1] : 96;
+}
 export function pdf(
   bytes: Uint8Array,
   title: string,
@@ -143,7 +165,7 @@ export function pdf(
   for (let pg = 0; pg < doc.countPages(); pg++) {
     const p = doc.loadPage(pg),
       [, , w, h] = p.getBounds();
-    const { g, paths, text, encore } = scan(p);
+    const { g, paths, text, encore, type3, lines } = scan(p);
     curves.push(paths.filter((a) => a.fill && a.curve));
     if (preview) {
       const scale = Math.min(1600 / w, 2500 / h);
@@ -174,17 +196,36 @@ export function pdf(
           t.y < h * 0.1 &&
           /^[A-Za-z][A-Za-z ]{4,}$/.test(t.word),
       );
-      if (heading) s.title = heading.word;
-      s.author =
-        text.find(
-          (a) => a.x > w * 0.6 && a.y < h * 0.12 && /[A-Za-z]{3}/.test(a.word),
-        )?.word || "";
+      if (heading && g.length) s.title = heading.word;
+      if (g.length)
+        s.author =
+          text.find(
+            (a) =>
+              a.x > w * 0.6 && a.y < h * 0.12 && /[A-Za-z]{3}/.test(a.word),
+          )?.word || "";
     }
     const clefs = g
       .filter((a) =>
         encore ? [8, 33].includes(a.k) : [0xe050, 0xe052, 0xe062].includes(a.k),
       )
       .sort((a, b) => a.y - b.y);
+    if (
+      !clefs.length &&
+      type3.length &&
+      legacyChoir(s, type3, lines, pg, w, h, text.map((a) => a.word).join(" "))
+    ) {
+      progress((pg + 1) / doc.countPages());
+      continue;
+    }
+    if (!clefs.length && paths.length) {
+      s.engine = "矢量谱";
+      if (!pg) {
+        s.tempo[0].b = numTempo(text);
+        s.issues.push("拍号与调性请按原稿核对");
+      }
+      vector(s, paths, pg, w, h);
+      continue;
+    }
     if (!clefs.length)
       throw Error(
         "第 " +
@@ -474,6 +515,7 @@ export function pdf(
     ns.forEach((n, i) => {
       const b = ns[i + 1];
       if (!b || b.t !== n.t + n.d || b.m !== n.m) return;
+      if (!pos.has(n) || !pos.has(b)) return;
       const [x, y, u] = pos.get(n)!,
         [xx, yy] = pos.get(b)!;
       const across = n.pg !== b.pg || xx < x;

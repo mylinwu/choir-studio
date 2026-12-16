@@ -24,7 +24,18 @@ export type Score = {
   issues: string[];
   pages: string[];
   original?: string;
-  xml?: string; revised?:boolean;meters?:{t:number,value:string}[];
+  accompaniment?: number[];
+  engine?: string;
+  blocked?: string[];
+  tempoSource?: "original" | "inferred" | "manual";
+  recognizedPages?: number;
+  recognizedSystems?: number;
+  recognitionMs?: number;
+  image?: string;
+  imageExt?: string;
+  xml?: string;
+  revised?: boolean;
+  meters?: { t: number; value: string }[];
 };
 export const satb = ["女高音", "女低音", "男高音", "男低音"];
 export const colors = [
@@ -92,6 +103,15 @@ export function check(s: Score) {
     )
   )
     throw Error("乐谱结构或速度信息无效");
+  if (
+    s.meters?.some(
+      (m) =>
+        !Number.isFinite(m.t) || !/^([1-9]\d?)\/(1|2|4|8|16|32)$/.test(m.value),
+    )
+  )
+    throw Error("无效拍号");
+  if (s.accompaniment?.some((v) => !Number.isInteger(v) || !s.voices[v]))
+    throw Error("伴奏轨道无效");
   for (let n of s.notes)
     if (
       !Number.isSafeInteger(n.t) ||
@@ -171,6 +191,7 @@ export function split(ns: Note[], a: number, b: number) {
 export function diagnostics(s: Score) {
   const alerts = new Set<string>();
   for (const v of s.voices.keys()) {
+    if (s.accompaniment?.includes(v)) continue;
     let prev: Note | undefined;
     for (const n of s.notes
       .filter((n) => n.v === v && n.m)
