@@ -45,4 +45,3 @@ for lang in ['eng','chi_sim']:
  f=fetch(lang+'.full',lang,'https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/'+lang+'.traineddata')
  shutil.copyfile(f,runtime/'tessdata'/(lang+'.traineddata'))
 print('已准备',v,runtime)
-

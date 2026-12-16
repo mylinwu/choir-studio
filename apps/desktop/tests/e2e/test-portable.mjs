@@ -31,7 +31,21 @@ const upload = async (f) => {
 const snap = async (name) =>
   p.screenshot({ path: "../../.artifacts/test/" + name + ".png" });
 try {
-  await p.context().setOffline(true);await p.addInitScript(()=>{new MutationObserver(()=>{let t=document.querySelector('.toast')?.textContent;if(t&&window.lastT!==t){window.lastT=t;console.warn(t)}}).observe(document,{subtree:true,childList:true})});await p.goto((await import("node:url")).pathToFileURL(process.cwd()+"/../../release/ChoirStudio-Offline.html").href);
+  await p.context().setOffline(true);
+  await p.addInitScript(() => {
+    new MutationObserver(() => {
+      let t = document.querySelector(".toast")?.textContent;
+      if (t && window.lastT !== t) {
+        window.lastT = t;
+        console.warn(t);
+      }
+    }).observe(document, { subtree: true, childList: true });
+  });
+  await p.goto(
+    (await import("node:url")).pathToFileURL(
+      process.cwd() + "/../../release/0.2.0/ChoirStudio-Offline.html",
+    ).href,
+  );
   await p.locator("#query").waitFor();
   await snap("library");
   await upload(process.env.ONE);
@@ -48,12 +62,14 @@ try {
   await click("+1");
   await click("应用");
   await p.keyboard.press("Control+z");
-  await click("乐谱");
+  await click("原谱");
   await p.keyboard.press("3");
   await click("导出");
   await p.locator(".modal label input").nth(2).check();
   await p.locator(".modal label input").nth(3).check();
   const dl = p.waitForEvent("download", { timeout: 120000 });
+  if (await p.locator(".modal label.warn input").count())
+    await p.locator(".modal label.warn input").check();
   await click("导出 13 个音频");
   await (await dl).saveAs("../../.artifacts/test/portable.zip");
   console.log("13 files exported");
@@ -67,24 +83,24 @@ try {
   await p.setViewportSize({ width: 1024, height: 680 });
   await snap("narrow");
   await p.reload();
-  await p.locator(".song").nth(3).waitFor();
-  await upload('../../tests/corpus/bwv10.7.mxl')
-  await p.locator('.xml svg').first().waitFor({timeout:20000})
-  await click('分享')
-  const share=p.waitForEvent('download')
-  await click('保存 .choir 工程')
-  await (await share).saveAs('../../.artifacts/test/工程.choir')
-  await p.locator('header button').filter({hasText:'我的歌曲'}).click()
-  await upload('../../.artifacts/test/工程.choir')
-  await p.locator('.xml svg').first().waitFor()
-  await click('分享')
-  const midi=p.waitForEvent('download')
-  await click('导出 MIDI')
-  await (await midi).saveAs('../../.artifacts/test/试听.mid')
-  await p.locator('header button').filter({hasText:'我的歌曲'}).click()
-  await upload('../../.artifacts/test/试听.mid')
-  await p.locator('.rail button').first().waitFor()
-  console.log('MXL→工程→MIDI 已回读')
+  await p.locator(".song").nth(1).waitFor();
+  await upload("../../tests/corpus/bwv10.7.mxl");
+  await p.locator(".xml svg").first().waitFor({ timeout: 20000 });
+  await click("分享");
+  const share = p.waitForEvent("download");
+  await click("保存 .choir 工程");
+  await (await share).saveAs("../../.artifacts/test/工程.choir");
+  await p.locator("header button").filter({ hasText: "我的歌曲" }).click();
+  await upload("../../.artifacts/test/工程.choir");
+  await p.locator(".xml svg").first().waitFor();
+  await click("分享");
+  const midi = p.waitForEvent("download");
+  await click("导出 MIDI");
+  await (await midi).saveAs("../../.artifacts/test/试听.mid");
+  await p.locator("header button").filter({ hasText: "我的歌曲" }).click();
+  await upload("../../.artifacts/test/试听.mid");
+  await p.locator(".xml svg").first().waitFor();
+  console.log("MXL→工程→MIDI 已回读");
   assert.equal(errors.length, 0);
   console.log("OK");
 } catch (e) {
@@ -95,5 +111,3 @@ try {
   await browser.close();
   server.httpServer.close();
 }
-
-

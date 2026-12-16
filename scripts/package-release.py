@@ -3,29 +3,28 @@ from pathlib import Path
 import os, hashlib, zipfile, json, tomllib, shutil
 root=Path(__file__).resolve().parents[1]
 app=root/'apps/desktop'
-out=root/'release'
-out.mkdir(exist_ok=True)
+out=root/'release'/'0.2.0'
+out.mkdir(exist_ok=True,parents=True)
 win=out/'Windows'
+win.mkdir(exist_ok=True)
+binary=app/'src-tauri/target/release'
+if not (win/'ChoirStudio.exe').exists():shutil.copyfile(binary/'choir-studio.exe',win/'ChoirStudio.exe')
+if not (win/'Audiveris').exists():shutil.copytree(binary/'Audiveris',win/'Audiveris')
 doc=root/'docs'
 info=out/'说明'
 info.mkdir(exist_ok=True)
-examples=out/'示例'
-examples.mkdir(exist_ok=True)
-for src,dst in [('portable','我家乃在天'),('chorus','Hallelujah')]:
-    candidate=root/f'.artifacts/test/{src}.zip'
-    if candidate.is_file(): shutil.copyfile(candidate,examples/f'{dst}-13轨.zip')
-for n in ['09','11','12','13']:
+for n in ['14','11','13']:
     shutil.copy(next(doc.glob(n+'-*.md')),info)
 shutil.copyfile(app/'node_modules/mupdf/LICENSE',info/'AGPL-3.0.txt')
 def write(path,s):
     path.write_text(s,encoding='utf-8-sig')
-write(info/'版本说明.txt','''Choir Studio 0.1.0 · 内部试用
+write(info/'版本说明.txt','''Choir Studio 0.2.0 · 内部试用
 本地曲库、乐谱识别、分轨试听、校对与练习包制作。无需登录。
 Windows 10/11 x64 解压便携包双击 ChoirStudio.exe。缺少 WebView2 且无网络请使用 Offline 安装程序。
 离线网页请解压后用近期 Chrome 打开 HTML，及时备份 .choir 文件。macOS 尚待实机测试。
-示例包含用户提供的谱面。仅供本次试用，公开发布前需核对谱本、采样与依赖许可并完成签名。
-请先看 13 用户使用手册与 09 测试记录。谱面归属不明确时须人工校对。
-源码见同目录发布资料中的 ChoirStudio-0.1.0-Source.zip。''')
+示例另存，便携版需完整解压并保留 Audiveris 子目录。仅供本次试用，公开发布前需核对谱本、采样与依赖许可并完成签名。
+请先看 14 版本说明与 13 使用手册。谱面归属不明确时须人工校对。
+源码见同目录发布资料中的 ChoirStudio-0.2.0-Source.zip。''')
 rows=['来源\t名称\t版本\t许可声明（含间接和可选依赖）']
 notices=[]
 def record(kind,name,version,lic,folder):
@@ -51,18 +50,15 @@ def archive(path,files,base):
         for f in sorted(set(files)):
             if f.is_file():z.write(f,f.relative_to(base))
     with zipfile.ZipFile(path) as z: assert z.testzip() is None
-src=[root/'README.md',root/'tests/reference/score.json',root/'tests/reference/raw.json']
-for d in [doc,root/'scripts',root/'resources/instruments/samples',app/'tests',app/'src',app/'public',app/'src-tauri/src',app/'src-tauri/icons']:
-    src.extend(p for p in d.rglob('*') if '__pycache__' not in p.parts)
-for d in [app,app/'src-tauri']:
-    src.extend(p for p in d.iterdir() if p.suffix in ('.mjs','.json','.html','.ts','.lock','.toml','.rs'))
-archive(out/'ChoirStudio-0.1.0-Source.zip',src,root)
-archive(out/'ChoirStudio-0.1.0-Web.zip',[out/'ChoirStudio-Offline.html',*info.iterdir()],out)
-archive(win/'ChoirStudio-0.1.0-x64-Portable.zip',[win/'ChoirStudio.exe',*info.iterdir()],out)
+import subprocess
+subprocess.run(['git','archive','--format=zip','--output',str(out/'ChoirStudio-0.2.0-Source.zip'),'HEAD'],cwd=root,check=True)
+if not (win/'Audiveris/Audiveris.exe').is_file():raise RuntimeError('便携版缺少运行时')
+archive(out/'ChoirStudio-0.2.0-Web.zip',[out/'ChoirStudio-Offline.html',*info.iterdir()],out)
+archive(win/'ChoirStudio-0.2.0-x64-Portable.zip',[win/'ChoirStudio.exe',*(win/'Audiveris').rglob('*'),*info.iterdir()],out)
 sums=out/'SHA256SUMS.txt'
 with sums.open('w',encoding='utf-8') as fh:
     for p in sorted(out.rglob('*')):
-        if p.is_file() and p!=sums:
+        if p.is_file() and p!=sums and win/'Audiveris' not in p.parents:
             with p.open('rb') as f:h=hashlib.file_digest(f,'sha256').hexdigest()
             print(h,'',p.relative_to(out).as_posix(),file=fh)
 print('完成',len(rows)-1,'项依赖',len(notices),'份声明')

@@ -1,16 +1,20 @@
-# Choir Studio · 诗班练习助手 0.1.0
+# Choir Studio · 诗班练习助手
 
-[试用文件](release/) · [用户手册](docs/13-用户使用手册.md) · [构建与发布](docs/10-跨平台构建与发布.md) · [实测记录](docs/09-测试计划与验收标准.md) · [待完成事项](docs/12-开发任务清单.md)
+0.2.0 内部测试版，默认离线使用。详见 [新版本指南和限制](docs/14-兼容性迭代与验收.md)、[使用手册](docs/13-用户使用手册.md)、[构建说明](docs/10-跨平台构建与发布.md)。
 
-桌面源代码位于 apps/desktop，依次执行 npm ci 和 npm run desktop -- dev。示例谱面仅供本次内部验证。浏览器版运行 npm run build 后执行 node portable.mjs，需预先创建根目录 release。早期程序已移至 prototypes/encore 与 prototypes/musescore，下方为此前专项原型的历史说明，运行正式试用程序无需安装 Python。
+## 开发
 
----
-# 第 186 首 · 四声部离线验证
-使用 Windows 上的 Python 3.13、PyMuPDF、NumPy 和 FFmpeg。在本目录执行以下命令。已有 samples 采样，无需联网。缺失时可先运行 py samples.py。
- 
-    py extract.py "C:/Users/daren_admin/Downloads/186 - 我家乃在天.pdf"
-    py render.py
-    py verify.py
+Windows 需要 Node 22.18+、Rust stable、MSVC C++ 工具和 Python 3.11+。依赖版本以锁文件为准。运行时由构建机下载，用户电脑无需开发环境。macOS 使用对应系统工具链，尚未完成实际验证。
 
-extract.py 按本页字体、四降调号、速度及 SATB 上下排列假设解析符头，输入有哈希保护。score.json 保留音符位置与拍数。verify.py 对照人工读谱的音级和节奏，解码各 MP3 检查时长、起音能量及基频。基频偏差是短窗估计值。该谱没有明确的力度标记，采用均衡练习力度。其他谱式、休止、声部合并和变速需另行验证。音源署名见试听目录。
+1. 在根目录执行 python scripts/prepare-engine.py。macOS Intel 在脚本后加 x86_64。资源保存到 .artifacts/omr。
+2. 进入 apps/desktop，执行 npm ci，再执行 npm run desktop -- dev。浏览器调试使用 npm run dev。
+3. npm test 和 cargo test --release --manifest-path src-tauri/Cargo.toml。语料准备见文档 09。缺失本地乐谱时真实样本回归不计为通过。
+4. 运行 npm run build 后执行 node portable.mjs 生成单文件网页。端到端脚本从桌面应用目录运行，CHROME 指向测试用 Chromium。工作区需预建 .artifacts/test，ONE 和 TWO 指向可合法使用的两份旧样本。
+5. Windows 安装包用 scripts/build-win.ps1，Mac 双架构脚本用 bash scripts/build-mac.sh。装好当前版本构建产物后执行 python scripts/package-release.py 打包及计算 SHA-256。
 
+## 文件管理
+
+- 正式代码在 apps/desktop。tests/reference 仅保存回归数据，prototypes 是历史算法归档。
+- 个人谱面和示例工程不入库。resources/examples 可本地存放 .choir 示例，手动导入即可。
+- 调试日志、试听文件、截图和开发用引擎放 .artifacts，发布件放 release/0.2.0。旧版独立保留。
+- 保留 main 的 v0.1.0 基线，0.2.0 在 feature/0.2.0-score-compatibility 开发。仅本地 Git。

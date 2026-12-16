@@ -13,7 +13,9 @@ for (let f of [process.env.ONE, process.env.TWO]) {
   );
   let ref = JSON.parse(
     fs.readFileSync(
-      f == process.env.ONE ? "../../tests/reference/score.json" : "../../tests/reference/raw.json",
+      f == process.env.ONE
+        ? "../../tests/reference/score.json"
+        : "../../tests/reference/raw.json",
     ),
   );
   for (let [v, a] of Array.from("SATB").entries()) {
@@ -28,8 +30,9 @@ for (let f of [process.env.ONE, process.env.TWO]) {
         n.d / Q !== (r.duration ?? r.length / 4)
       );
     });
-    if (ns.length !== rs.length || bad.length) throw Error(a+' 分谱回归失败')
-    if(events(s).length !== (f===process.env.ONE?272:1478))throw Error('起音数回归失败')
+    if (ns.length !== rs.length || bad.length) throw Error(a + " 分谱回归失败");
+    if (events(s).length !== (f === process.env.ONE ? 272 : 1478))
+      throw Error("起音数回归失败");
     console.log(
       a,
       ns.length,
