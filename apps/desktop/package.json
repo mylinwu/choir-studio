@@ -1,0 +1,36 @@
+{
+  "name": "choir-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "desktop": "tauri",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.12.5",
+    "@tauri-apps/plugin-dialog": "2.8.4",
+    "@tauri-apps/plugin-fs": "2.7.1",
+    "@tonejs/midi": "^2.0.28",
+    "fflate": "^0.8.2",
+    "lucide-vue-next": "^0.544.0",
+    "mupdf": "1.26.4",
+    "opensheetmusicdisplay": "^1.9.7",
+    "pinia": "^3.0.3",
+    "vue": "3.5.43",
+    "wasm-media-encoders": "^0.7.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@vitejs/plugin-vue": "5.2.4",
+    "jsdom": "^26.1.0",
+    "playwright-core": "^1.55.0",
+    "prettier": "^3.5.0",
+    "typescript": "~5.9.2",
+    "vite": "^6.3.5",
+    "vitest": "^3.2.4",
+    "vue-tsc": "3.2.8"
+  }
+}

@@ -1,0 +1,157 @@
+import { Q, events, timeline, type Score } from "./core";
+export type Settings = {
+  speed: number;
+  shift: number;
+  tone: string;
+  expression: boolean;
+  count: boolean;
+  click: boolean;
+};
+export const R = 44100;
+export function audio(s: Score, opt: Settings, bank: Int16Array) {
+  const clock = timeline(s, opt.speed);
+  const pad = opt.count ? clock.sec(s.bars[1]) : 0;
+  const at = (t: number) => Math.round((pad + clock.sec(t)) * R);
+  const size = at(s.bars.at(-1)!) + R;
+  if (size * s.voices.length > 130000000) throw Error("歌曲过长，请拆分后导出");
+  const tracks = s.voices.map(() => new Float32Array(size));
+  const cache = new Map<string, Float32Array>();
+  for (const e of events(s)) {
+    const start = at(e.t),
+      end = at(e.t + e.d),
+      dur = end - start,
+      m = e.m + opt.shift;
+    if (m < 1 || m > 127 || dur <= 0) continue;
+    const key = m + ":" + dur + ":" + (end === size - R);
+    let buf = cache.get(key);
+    if (!buf) {
+      const hold =
+          dur - (end === size - R ? 0 : Math.min(Math.floor(dur / 8), 1300)),
+        rel = end === size - R ? 35000 : 3650;
+      buf = new Float32Array(hold + rel);
+      let n = Math.max(42, Math.min(75, Math.round(m / 3) * 3));
+      if (m === 55 || m === 56) n = 57;
+      const base = ((n - 42) / 3) * 8 * R,
+        ratio = 2 ** ((m - n) / 12),
+        freq = (2 * Math.PI * 440 * 2 ** ((m - 69) / 12)) / R;
+      let prev = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const idx = i * ratio,
+          j = Math.floor(idx);
+        let value = 0;
+        if (opt.tone === "持续音" || opt.tone === "管风琴") {
+          const f = i * freq;
+          value =
+            0.19 *
+            (Math.sin(f) +
+              0.16 * Math.sin(2 * f) +
+              (opt.tone === "管风琴"
+                ? 0.32 * Math.sin(f * 3) + 0.11 * Math.sin(f * 4)
+                : 0)) *
+            Math.min(1, i / 500);
+        } else if (j < 8 * R - 1) {
+          value =
+            (bank[base + j] +
+              (bank[base + j + 1] - bank[base + j]) * (idx - j)) /
+            32768;
+          if (opt.tone === "柔和钢琴") {
+            prev += 0.37 * (value - prev);
+            value = prev;
+          }
+        }
+        buf[i] =
+          value *
+          Math.min(1, i / 70) *
+          Math.min(1, (buf.length - i) / rel) ** 3;
+      }
+      if (cache.size < 180 && buf.length < R * 3) cache.set(key, buf);
+    }
+    const dst = tracks[e.v],
+      gain = opt.expression ? e.g : 1;
+    for (let i = 0; i < buf.length && start + i < size; i++)
+      dst[start + i] += buf[i] * gain;
+  }
+  let click: Float32Array | undefined;
+  if (opt.count || opt.click) {
+    click = new Float32Array(size);
+    const met = (k: number, strong: boolean) => {
+      for (let i = 0; i < 2000; i++)
+        click![k + i] =
+          0.23 * Math.sin(i * (strong ? 0.21 : 0.15)) * Math.exp(-i / 380);
+    };
+    const unit = (Q * 4) / (Number(s.meter.split("/")[1]) || 4);
+    if (opt.count)
+      for (let t = 0; t < s.bars[1]; t += unit)
+        met(Math.round(R * clock.sec(t)), t === 0);
+    if (opt.click)
+      for (let i = 0; i < s.bars.length - 1; i++)
+        for (let t = s.bars[i]; t < s.bars[i + 1]; t += unit)
+          met(at(t), s.bars[i] === t);
+  }
+  return { tracks, click, pad };
+}
+export function mix(
+  tracks: Float32Array[],
+  gains: number[],
+  click?: Float32Array,
+) {
+  const tmp = click?.slice() ?? new Float32Array(tracks[0].length);
+  tracks.forEach((t, j) => {
+    if (gains[j]) for (let i = 0; i < t.length; i++) tmp[i] += t[i] * gains[j];
+  });
+  let peak = 0;
+  for (let x of tmp) peak = Math.max(peak, Math.abs(x));
+  const pcm = new Int16Array(tmp.length),
+    k = 28500 / Math.max(0.4, peak);
+  for (let i = 0; i < pcm.length; i++) pcm[i] = Math.round(tmp[i] * k);
+  return pcm;
+}
+export function wav(pcm: Int16Array) {
+  let a = new Uint8Array(44 + pcm.byteLength),
+    d = new DataView(a.buffer);
+  a.set(
+    new TextEncoder().encode("RIFF....WAVEfmt ....xx..xxxx....xxxxdata...."),
+  );
+  for (const [i, n] of [
+    [4, a.length - 8],
+    [16, 16],
+    [24, R],
+    [28, R * 2],
+    [40, pcm.byteLength],
+  ])
+    d.setUint32(i, n, true);
+  for (const [i, n] of [
+    [20, 1],
+    [22, 1],
+    [32, 2],
+    [34, 16],
+  ])
+    d.setUint16(i, n, true);
+  a.set(new Uint8Array(pcm.buffer), 44);
+  return a;
+}
+export function variants(voices: string[], groups: boolean[]) {
+  const files: { path: string; gains: number[] }[] = [];
+  if (groups[0])
+    files.push({ path: "00-完整合唱/完整合唱", gains: voices.map(() => 1) });
+  ["独立声部", "突出声部", "缺声部练习"].forEach((g, j) => {
+    if (groups[j + 1])
+      voices.forEach((v, i) =>
+        files.push({
+          path:
+            "0" +
+            (j + 1) +
+            "-" +
+            g +
+            "/" +
+            (i + 1) +
+            "-" +
+            v.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_"),
+          gains: voices.map((_, k) =>
+            j === 2 ? +(k !== i) : k === i ? 1 : j === 1 ? 0.2 : 0,
+          ),
+        }),
+      );
+  });
+  return files;
+}

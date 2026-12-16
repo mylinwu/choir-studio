@@ -1,0 +1,101 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use std::{
+    ffi::{c_char, c_void, CStr, CString},
+    path::Path,
+    ptr,
+};
+use tauri::Manager;
+mod omr;
+type DB = *mut c_void;
+#[cfg_attr(windows, link(name = "winsqlite3"))]
+#[cfg_attr(not(windows), link(name = "sqlite3"))]
+extern "C" {
+    fn sqlite3_open(file: *const c_char, db: *mut DB) -> i32;
+    fn sqlite3_close(db: DB) -> i32;
+    fn sqlite3_exec(
+        db: DB,
+        sql: *const c_char,
+        cb: Option<unsafe extern "C" fn(DB, i32, *mut *mut c_char, *mut *mut c_char) -> i32>,
+        ctx: DB,
+        err: *mut *mut c_char,
+    ) -> i32;
+    fn sqlite3_errmsg(db: DB) -> *const c_char;
+    fn sqlite3_busy_timeout(db: DB, ms: i32) -> i32;
+}
+unsafe extern "C" fn first(ctx: DB, _: i32, args: *mut *mut c_char, _: *mut *mut c_char) -> i32 {
+    if !(*args).is_null() {
+        *(ctx as *mut String) = CStr::from_ptr(*args).to_string_lossy().into_owned();
+    }
+    0
+}
+fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+// All connections are short lived and used on the same blocking thread.
+// SQLite runs the callback synchronously while the result string is alive.
+fn access(path: &Path, key: &str, value: Option<String>) -> Result<String, String> {
+    let path = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "路径无效")?;
+    let k = quote(key);
+    let action=match value{
+ None=>format!("SELECT value FROM library WHERE id={k}"),
+ Some(s) if s.is_empty()=>format!("DELETE FROM library WHERE id={k}"),
+ Some(s)=>format!("INSERT OR REPLACE INTO library VALUES ({k},{},(SELECT value FROM library WHERE id={k}))",quote(&s))};
+    let sql=CString::new(format!("CREATE TABLE IF NOT EXISTS library(id TEXT PRIMARY KEY,value TEXT,previous TEXT);{action};")).map_err(|_|"数据无效")?;
+    let mut result = String::new();
+    unsafe {
+        let mut db = ptr::null_mut();
+        let rc = sqlite3_open(path.as_ptr(), &mut db);
+        if db.is_null() {
+            return Err("曲库无法打开".into());
+        }
+        sqlite3_busy_timeout(db, 5000);
+        let answer = if rc == 0
+            && sqlite3_exec(
+                db,
+                sql.as_ptr(),
+                Some(first),
+                (&mut result as *mut String).cast(),
+                ptr::null_mut(),
+            ) == 0
+        {
+            Ok(result)
+        } else {
+            Err(CStr::from_ptr(sqlite3_errmsg(db))
+                .to_string_lossy()
+                .into_owned())
+        };
+        sqlite3_close(db);
+        answer
+    }
+}
+#[tauri::command]
+async fn library(
+    app: tauri::AppHandle,
+    key: String,
+    value: Option<String>,
+) -> Result<String, String> {
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || access(&dir.join("library.sqlite"), &key, value))
+        .await
+        .map_err(|e| e.to_string())?
+}
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            library,
+            omr::scan_score,
+            omr::cancel_scan
+        ])
+        .run(tauri::generate_context!())
+        .expect("启动失败");
+}
+#[test]
+fn roundtrip() {
+    let path = std::env::temp_dir().join(format!("choir-test-{}.db", std::process::id()));
+    access(&path, "诗'歌", Some("合唱'🎵".into())).unwrap();
+    assert_eq!(access(&path, "诗'歌", None).unwrap(), "合唱'🎵");
+    std::fs::remove_file(path).unwrap();
+}

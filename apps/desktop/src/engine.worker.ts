@@ -1,0 +1,87 @@
+import { audio, mix, wav, variants, R } from "./sound";
+import { zipSync, strToU8 } from "fflate";
+import { check } from "./core";
+import { createMp3Encoder } from "wasm-media-encoders";
+const notify = (value: unknown, transfer: Transferable[] = []) =>
+  self.postMessage(value, { transfer });
+self.onmessage = async ({ data }) => {
+  try {
+    const { type, s, config, groups, format, bitrate, bytes, title } = data;
+    const start = performance.now();
+    if (type === "pdf") {
+      const { pdf } = await import("./pdf");
+      const score = pdf(bytes, title, (n) =>
+        notify({ status: "分析谱面", progress: n }),
+      );
+      check(score);
+      notify({ score });
+      return;
+    }
+    check(s);
+    const bank = new Int16Array(
+      await (await fetch(data.bankUrl)).arrayBuffer(),
+    );
+    if (bank.length !== R * 96) throw Error("未找到钢琴音色");
+    const { tracks, click, pad } = audio(s, config, bank);
+    if (type === "listen") {
+      const channels = click ? [...tracks, click] : tracks;
+      notify(
+        { channels, pad },
+        channels.map((t) => t.buffer),
+      );
+      return;
+    }
+    const list = variants(s.voices, groups);
+    if (!list.length) throw Error("请至少选择一项");
+    const encoder = format === "mp3" ? await createMp3Encoder() : null;
+    const files: Record<string, Uint8Array> = {};
+    for (let [i, f] of list.entries()) {
+      notify({ status: "编码 " + f.path, progress: i / list.length });
+      const a = mix(tracks, f.gains, click);
+      let buf: Uint8Array;
+      if (format === "wav") buf = wav(a);
+      else {
+        const chunks: Uint8Array[] = [];
+        encoder!.configure({
+          channels: 1,
+          sampleRate: R,
+          outputSampleRate: R,
+          bitrate,
+        });
+        for (let j = 0; j < a.length; j += 32768)
+          chunks.push(
+            encoder!
+              .encode([
+                Float32Array.from(a.subarray(j, j + 32768), (x) => x / 32768),
+              ])
+              .slice(),
+          );
+        chunks.push(encoder!.finalize().slice());
+        buf = new Uint8Array(chunks.reduce((sum, c) => sum + c.length, 0));
+        let k = 0;
+        for (const chunk of chunks) {
+          buf.set(chunk, k);
+          k += chunk.length;
+        }
+      }
+      if (list.length === 1) {
+        notify({ buf, format }, [buf.buffer]);
+        return;
+      }
+      files[f.path + "." + format] = buf;
+    }
+    files["说明.txt"] = strToU8(
+      s.title +
+        " · Choir Studio\r\n速度 " +
+        config.speed +
+        "%  移调 " +
+        config.shift +
+        " 半音\r\nSalamander Grand Piano © Alexander Holm · CC BY 3.0 · 调音、裁切、重采样及混音\r\nhttps://github.com/Tonejs/audio/tree/master/salamander\r\nhttps://creativecommons.org/licenses/by/3.0/",
+    );
+    notify({ status: "打包练习音频", progress: 0.99 });
+    const buf = zipSync(files, { level: 0 });
+    notify({ buf, format: "zip", ms: performance.now() - start }, [buf.buffer]);
+  } catch (e) {
+    notify({ error: String(e) });
+  }
+};
