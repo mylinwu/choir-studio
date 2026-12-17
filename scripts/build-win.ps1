@@ -1,15 +1,14 @@
-﻿param([switch]$Offline)
-$ErrorActionPreference='Stop'
-Set-Location "$PSScriptRoot/../apps/desktop"
-py -3 ../../scripts/prepare-engine.py
-if($LASTEXITCODE){throw "增强识谱运行时准备失败"}
-npm ci --no-audit --no-fund
-if($LASTEXITCODE){throw "依赖安装失败"}
-npm test
-if($LASTEXITCODE){throw "前端测试失败"}
-cargo test --release --manifest-path src-tauri/Cargo.toml
-if($LASTEXITCODE){throw "原生测试失败"}
-if($Offline){npm run desktop -- build --bundles nsis --config src-tauri/offline.json}
-else{npm run desktop -- build --bundles nsis}
-if($LASTEXITCODE){throw "构建失败"}
-Get-FileHash src-tauri/target/release/bundle/nsis/*.exe
+﻿param(
+    [switch]$Offline,
+    [ValidateSet('all', 'setup', 'offline')][string]$Bundles = 'all',
+    [ValidateSet('patch', 'minor', 'major')][string]$Bump = 'patch',
+    [ValidateRange(0, 2147483647)][int]$KeepReleases = 1,
+    [switch]$DryRun
+)
+$ErrorActionPreference = 'Stop'
+$releaseArgs = @("$PSScriptRoot/release.py", '--platform', 'windows', '--bump', $Bump, '--keep-releases', $KeepReleases)
+if ($Offline) { $Bundles = 'offline' }
+$releaseArgs += @('--windows-bundles', $Bundles)
+if ($DryRun) { $releaseArgs += '--dry-run' }
+python @releaseArgs
+if ($LASTEXITCODE) { throw "构建或发布失败，请查看上方错误" }

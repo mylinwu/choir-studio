@@ -28,12 +28,20 @@ if mac:
   with tempfile.TemporaryDirectory(dir=stage) as mount:
    subprocess.run(['hdiutil','attach','-readonly','-nobrowse','-mountpoint',mount,str(pkg)],check=True)
    try:
-    import uuid
-    old=target/'Audiveris.app'
-    if old.exists():
-     if old.resolve().parent!=target.resolve(): raise RuntimeError('应用路径异常')
-     old.rename(stage/('previous-'+str(uuid.uuid4())+'.app'))
-    subprocess.run(['ditto',str(Path(mount)/'Audiveris.app'),str(old)],check=True)
+    # 先完整解包，再替换运行时；旧架构随临时目录清理，避免每次切换堆积 .app。
+    with tempfile.TemporaryDirectory(dir=stage) as unpack:
+     replacement=Path(unpack)/'Audiveris.app'
+     subprocess.run(['ditto',str(Path(mount)/'Audiveris.app'),str(replacement)],check=True)
+     if not (replacement/'Contents/MacOS/Audiveris').is_file():raise RuntimeError('新运行时缺少启动程序')
+     old=target/'Audiveris.app'
+     backup=Path(unpack)/'previous.app'
+     if old.exists():
+      if old.is_symlink() or old.resolve().parent!=target.resolve():raise RuntimeError('应用路径异常')
+      old.rename(backup)
+     try:replacement.rename(old)
+     except BaseException:
+      if backup.exists():backup.rename(old)
+      raise
    finally:subprocess.run(['hdiutil','detach',mount],check=True)
  runtime=target
  (target/'architecture').write_text(arch)

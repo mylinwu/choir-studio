@@ -1,5 +1,6 @@
 import { build } from "esbuild";
 import fs from "node:fs";
+import path from "node:path";
 const dir = "dist/assets/";
 const find = (name, ext) =>
   dir + fs.readdirSync(dir).find((x) => x.startsWith(name) && x.endsWith(ext));
@@ -55,4 +56,7 @@ globalThis.bank="data:application/octet-stream;base64,${base("public/piano.bin")
 globalThis.workerURL=url("${Buffer.from(prefix + "self.addEventListener(\u0027error\u0027,e=>postMessage({error:String(e.message)}));" + worker).toString("base64")}","text/javascript")
 import(url("${Buffer.from(script).toString("base64")}","text/javascript"))
 </script></html>`;
-fs.mkdirSync("../../release/0.2.0",{recursive:true});fs.writeFileSync("../../release/0.2.0/ChoirStudio-Offline.html", html);
+const output = path.resolve(process.argv[2] || "../../.artifacts/web/ChoirStudio-Offline.html");
+fs.mkdirSync(path.dirname(output), { recursive: true });
+fs.writeFileSync(output, html);
+console.log("离线网页：" + output);

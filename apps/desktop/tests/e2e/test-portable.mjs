@@ -43,7 +43,7 @@ try {
   });
   await p.goto(
     (await import("node:url")).pathToFileURL(
-      process.cwd() + "/../../release/0.2.0/ChoirStudio-Offline.html",
+      process.env.CHOIR_WEB || process.cwd() + "/../../.artifacts/web/ChoirStudio-Offline.html",
     ).href,
   );
   await p.locator("#query").waitFor();
