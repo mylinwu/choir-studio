@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="apps/desktop/public/logo.png" width="88" alt="Choir Studio 标志" />
+<img src="apps/studio/public/logo.png" width="88" alt="Choir Studio 标志" />
 
 # Choir Studio · 诗班练习助手
 
@@ -10,6 +10,7 @@
 
 ![阶段：测试版](https://img.shields.io/badge/阶段-测试版-D69A42)
 ![Windows x64](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-607BC1)
+![Android 调试版](https://img.shields.io/badge/Android-调试版-607BC1)
 ![本地离线](https://img.shields.io/badge/使用方式-本地离线-439D85)
 ![技术栈](https://img.shields.io/badge/技术栈-Tauri%202%20%2B%20Vue%203-555555)
 
@@ -37,7 +38,8 @@
 | 跟练 | 独奏、静音、声部音量、突出声部、缺部练习、速度调整、A / B 循环与预备一小节 |
 | 导出 | 批量生成 MP3 练习包；四声部组合可生成 13 份，附加钢琴伴奏时可生成 27 份 |
 | 保存 | 通过 `.choir` 保存和传递工程，可选择是否包含原谱；支持导出 MIDI |
-| 诊断 | 桌面版设置中查看错误统计并打开本地日志文件夹，方便反馈问题 |
+| 诊断 | 设置中查看错误统计；桌面版可打开本地日志文件夹，方便反馈问题 |
+| 手机 | Android 版（调试包）提供手机界面：跟练、校对、导出单份音频、保存 `.choir`；不含照片与扫描件识谱 |
 
 ![导出窗口：合唱、独立声部、突出声部和缺声部组合](docs/images/export.png)
 
@@ -58,6 +60,8 @@
 版本号会出现在文件名中。GitHub 自动附带的 `Source code (zip)` / `Source code (tar.gz)` 是仓库源码，不是安装程序。下载后可使用随附 `SHA256SUMS.txt` 核对文件完整性。
 
 **平台状态：**Windows x64 已有构建与应用冒烟测试。macOS 提供 Apple Silicon / Intel 构建入口，最低系统版本配置为 macOS 13，尚未完成 Mac 实机构建、签名、公证和安装验证。交付平台以每个 Release 的实际附件为准。
+
+**Android：**目前只有调试包，需要自行构建，没有签名和商店发布流程；已在模拟器上验证，尚未在真机上验证。手机端不含 Audiveris，照片和扫描件请在电脑版识别并校对，再把 `.choir` 工程传到手机。构建与限制见 [Android 开发与构建](docs/17-Android开发与构建.md)。
 
 **测试版说明：**当前安装包未签名，尚未完成全新设备安装与断网验收；请备份重要 `.choir` 工程。公开分发前的第三方授权事项见 [依赖与授权](docs/11-第三方依赖与授权.md)。
 
@@ -85,15 +89,22 @@ python scripts/prepare-engine.py
 启动桌面应用：
 
 ```bash
-cd apps/desktop
+cd apps/studio
 npm ci
 npm run desktop -- dev
 ```
 
-浏览器调试使用 `npm run dev`，浏览器模式不具备原生识谱与日志目录打开能力。
+浏览器调试使用 `npm run dev`，浏览器模式不具备原生识谱与日志目录打开能力。在地址后加 `?mobile` 可以查看手机界面。
+
+构建 Android 调试包（需要 JDK 21、Android SDK 与 NDK，详见 [文档 17](docs/17-Android开发与构建.md)）：
 
 ```bash
-# 在 apps/desktop 中执行
+# 在 apps/studio 中执行
+npx tauri android build --debug --apk --target x86_64 --target aarch64
+```
+
+```bash
+# 在 apps/studio 中执行
 npm test
 npm run build
 cargo test --release --locked --manifest-path src-tauri/Cargo.toml
@@ -127,7 +138,7 @@ Windows 可使用 `./scripts/build-win.ps1`，Mac 在对应系统上使用 `bash
 ## 项目结构与文档
 
 ```text
-apps/desktop/   桌面应用、前端、Rust 原生代码与应用测试
+apps/studio/   桌面与 Android 共用的 Tauri 应用：前端（含手机界面）、Rust 原生代码与应用测试
 engines/        识谱引擎版本与资源校验配置
 resources/      音色资源与本地示例
 scripts/        构建、发布与工作区整理工具
@@ -138,7 +149,7 @@ prototypes/    历史原型与算法归档
 
 `.artifacts/` 保存本地运行时、缓存、日志和测试产物，`release/` 保存校验后的交付批次，两者均不入库。个人谱面与 `.choir` 工程也不入库。散落文件可用 `python scripts/organize-workspace.py` 预览整理，加 `--apply` 执行。
 
-常用文档：[产品需求](docs/01-产品需求说明书.md) · [系统架构](docs/02-系统架构设计.md) · [工程格式](docs/08-工程文件格式.md) · [测试计划](docs/09-测试计划与验收标准.md) · [本地日志](docs/15-错误捕获与本地日志.md)
+常用文档：[产品需求](docs/01-产品需求说明书.md) · [系统架构](docs/02-系统架构设计.md) · [工程格式](docs/08-工程文件格式.md) · [测试计划](docs/09-测试计划与验收标准.md) · [本地日志](docs/15-错误捕获与本地日志.md) · [Android 构建](docs/17-Android开发与构建.md)
 
 ## 反馈与参与
 
