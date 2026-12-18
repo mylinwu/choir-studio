@@ -158,6 +158,9 @@ pub fn log_info() -> Result<Value, String> {
 }
 #[tauri::command]
 pub fn open_log_folder() -> Result<(), String> {
+    if cfg!(any(target_os = "android", target_os = "ios")) {
+        return Err("手机端无法打开日志文件夹".into());
+    }
     let dir = LOGGER
         .get()
         .ok_or("日志系统尚未初始化")?

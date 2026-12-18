@@ -1,4 +1,3 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use std::{
     ffi::{c_char, c_void, CStr, CString},
     path::Path,
@@ -7,9 +6,12 @@ use std::{
 use tauri::Manager;
 mod logging;
 mod omr;
+// Android has no linkable system SQLite, so the bundled copy from libsqlite3-sys provides the symbols.
+#[cfg(target_os = "android")]
+use libsqlite3_sys as _;
 type DB = *mut c_void;
 #[cfg_attr(windows, link(name = "winsqlite3"))]
-#[cfg_attr(not(windows), link(name = "sqlite3"))]
+#[cfg_attr(not(any(windows, target_os = "android")), link(name = "sqlite3"))]
 extern "C" {
     fn sqlite3_open(file: *const c_char, db: *mut DB) -> i32;
     fn sqlite3_close(db: DB) -> i32;
@@ -95,7 +97,13 @@ async fn library(
         .await
         .map_err(|e| e.to_string())?
 }
-fn main() {
+#[tauri::command]
+fn capabilities() -> serde_json::Value {
+    let mobile = cfg!(any(target_os = "android", target_os = "ios"));
+    serde_json::json!({ "mobile": mobile, "omr": !mobile, "logFolder": !mobile })
+}
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
     logging::install_panic_hook();
     let result = tauri::Builder::default()
         .setup(|app| logging::init(app.handle()))
@@ -105,6 +113,7 @@ fn main() {
             logging::write_log,
             logging::log_info,
             logging::open_log_folder,
+            capabilities,
             library,
             omr::start_recognition,
             omr::cancel_recognition,

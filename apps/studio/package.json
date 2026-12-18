@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
+    "tauri": "tauri",
     "desktop": "tauri",
+    "android:dev": "tauri android dev",
+    "android:build": "tauri android build --debug --apk",
     "test": "vitest run"
   },
   "dependencies": {

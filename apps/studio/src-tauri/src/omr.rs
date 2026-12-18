@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{Emitter, Manager};
+const MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 static ACTIVE: Mutex<Option<String>> = Mutex::new(None);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 struct Task(PathBuf);
@@ -45,6 +46,9 @@ fn program(folder: &Path) -> PathBuf {
 }
 #[tauri::command]
 pub fn get_engine_status(app: tauri::AppHandle) -> Result<bool, String> {
+    if MOBILE {
+        return Ok(false);
+    }
     let d = runtime(&app)?;
     Ok(program(&d).is_file() && d.join("tessdata/eng.traineddata").is_file())
 }
@@ -265,6 +269,9 @@ pub async fn start_recognition(
             .unwrap_or("")
             .to_owned()
     };
+    if MOBILE {
+        return Err("手机端暂不支持照片和扫描件识谱，请在电脑版导入并校对后，通过分享的 .choir 工程导入".into());
+    }
     let id = header("x-job");
     let ext = header("x-ext");
     let retry = header("x-retry") == "1";

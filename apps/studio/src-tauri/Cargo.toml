@@ -2,6 +2,9 @@
 name="choir-studio"
 version="0.2.1"
 edition="2021"
+[lib]
+name="choir_studio_lib"
+crate-type= ["staticlib", "cdylib", "rlib"]
 [features]
 custom-protocol= ["tauri/custom-protocol"]
 [build-dependencies]
@@ -13,6 +16,8 @@ tauri-plugin-dialog="2"
 tauri-plugin-fs='2'
 serde_json="1"
 base64="0.22"
+[target.'cfg(target_os = "android")'.dependencies]
+libsqlite3-sys= {version="0.30",features= ["bundled"] }
 [profile.release]
 opt-level=2
 strip=true
