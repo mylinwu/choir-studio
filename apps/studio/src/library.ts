@@ -4,6 +4,7 @@ import { photo, recognize } from "./recognition";
 import { defineStore } from "pinia";
 import { ref, shallowRef, computed, toRaw } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { platform, OMR_UNAVAILABLE_ON_MOBILE } from "./platform";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readFile, writeFile, stat } from "@tauri-apps/plugin-fs";
 import { type Score, check, diagnostics, timeline } from "./core";
@@ -238,10 +239,23 @@ export const useLibrary = defineStore("library", () => {
         64 * 1024 * 1024
       )
         throw Error("文件超过 64 MB");
+      if (
+        !platform.omr &&
+        /\.(jpe?g|png|bmp|webp|tiff?)$/i.test(title)
+      )
+        throw Error(
+          platform.mobile
+            ? OMR_UNAVAILABLE_ON_MOBILE
+            : "此文件需要本地增强识谱，请在完整桌面版导入或使用 MusicXML",
+        );
       const data =
         typeof file === "string"
           ? await readFile(file)
           : new Uint8Array(await file.arrayBuffer());
+      if (!data.length)
+        throw Error(
+          "读取到的文件是空的。刚保存的文件可能还没被系统索引完，请稍等片刻再选择，或在文件管理器中确认文件完整。",
+        );
       let s: Score,
         base: Score | null = null;
       const name = title.replace(/\.[^.]+$/, "");
@@ -254,7 +268,7 @@ export const useLibrary = defineStore("library", () => {
           ["jpg", "jpeg", "png", "bmp", "webp", "tiff", "tif"].includes(ext)
         ) {
           try {
-            if (ext !== "pdf" || (enhance.value && native))
+            if (ext !== "pdf" || (enhance.value && platform.omr))
               throw Error("需要增强识谱");
             s = (
               await job(
@@ -268,9 +282,11 @@ export const useLibrary = defineStore("library", () => {
             if (signal.aborted) return;
             if (String(e) !== "Error: 需要增强识谱")
               writeLog("warn", "快速识谱回退", e);
-            if (!native)
+            if (!platform.omr)
               throw Error(
-                "此文件需要本地增强识谱，请在完整桌面版导入或使用 MusicXML",
+                platform.mobile
+                  ? OMR_UNAVAILABLE_ON_MOBILE
+                  : "此文件需要本地增强识谱，请在完整桌面版导入或使用 MusicXML",
               );
             let pages: string[] = [],
               bytes: Uint8Array = data,

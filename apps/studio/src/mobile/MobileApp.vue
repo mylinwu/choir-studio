@@ -1,0 +1,83 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, provide, ref } from "vue";
+import { LoaderCircle, X } from "lucide-vue-next";
+import { useLibrary } from "../library";
+import { usePlayer } from "../player";
+import { useEditor } from "../composables/useEditor";
+import { usePreferences } from "../composables/usePreferences";
+import { editorKey, layersKey, playerKey, type Layers } from "./context";
+import Library from "./Library.vue";
+import Practice from "./Practice.vue";
+import SettingsSheet from "./SettingsSheet.vue";
+
+const lib = useLibrary();
+const player = usePlayer(lib);
+const sheet = ref("");
+const waiting: (() => void)[] = [];
+const layers: Layers = {
+  sheet,
+  open(name) {
+    if (!sheet.value) history.pushState({ layer: "sheet" }, "");
+    sheet.value = name;
+  },
+  close() {
+    if (!sheet.value) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      waiting.push(resolve);
+      history.back();
+    });
+  },
+};
+const editor = useEditor(lib, player, () => void layers.close());
+const { theme } = usePreferences(player);
+provide(layersKey, layers);
+provide(playerKey, player);
+provide(editorKey, editor);
+
+function onPop() {
+  if (sheet.value) sheet.value = "";
+  else if (lib.current) lib.close();
+  waiting.splice(0).forEach((resolve) => resolve());
+}
+// A song opened by importing or copying has no history entry yet, so give it one for the back button.
+lib.$subscribe(() => {
+  if (lib.current && history.state?.layer !== "score" && !sheet.value)
+    history.pushState({ layer: "score" }, "");
+});
+onMounted(async () => {
+  window.addEventListener("popstate", onPop);
+  try {
+    await lib.init();
+  } catch (e) {
+    lib.fail(e, "应用初始化");
+  }
+});
+onUnmounted(() => {
+  player.stop();
+  window.removeEventListener("popstate", onPop);
+});
+</script>
+<template>
+  <div class="m-app">
+    <Practice v-if="lib.score" :key="lib.current" />
+    <Library v-else />
+    <SettingsSheet
+      v-if="sheet === 'settings'"
+      v-model:theme="theme"
+      @close="layers.close()"
+    />
+    <div v-if="lib.task" class="m-job" role="status">
+      <div class="m-row">
+        <LoaderCircle class="spin" /><span class="m-grow">{{ lib.task }}</span>
+        <small>{{ lib.elapsed.toFixed(0) }} 秒</small>
+        <button class="m-icon" aria-label="取消" @click="lib.cancel">
+          <X />
+        </button>
+      </div>
+      <progress :value="lib.progress || undefined" max="1" />
+    </div>
+    <div v-if="lib.message" class="m-toast" role="alert" @click="lib.message = ''">
+      {{ lib.message }}
+    </div>
+  </div>
+</template>

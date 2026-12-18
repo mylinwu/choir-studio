@@ -62,7 +62,9 @@ self.onmessage = async ({ data }) => {
       );
       return;
     }
-    const list = variants(s.voices, groups, s.accompaniment);
+    const list = variants(s.voices, groups, s.accompaniment).filter(
+      (f) => !data.only || f.path === data.only,
+    );
     if (!list.length) throw Error("请至少选择一项");
     const encoder = format === "mp3" ? await createMp3Encoder() : null;
     const files: Record<string, Uint8Array> = {};

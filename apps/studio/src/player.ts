@@ -247,6 +247,15 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     vol.value.fill(100);
     mute.value.fill(false);
   }
+  function practice(i: number, mode: string) {
+    reset();
+    if (mode === "solo") solo.value = i;
+    if (mode === "突出") {
+      vol.value.fill(20);
+      vol.value[i] = 100;
+    }
+    if (mode === "缺声") mute.value[i] = true;
+  }
   const preset = reactive({
     groups: [true, true, false, false, false],
     format: "mp3",
@@ -258,7 +267,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
           .length
       : 0,
   );
-  function exportAudio() {
+  function exportAudio(only?: string) {
     const s = lib.score!;
     return lib.run("合成练习音频", async (signal, progress) => {
       const start = performance.now();
@@ -269,6 +278,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
           s: clean(s),
           ...preset,
           groups: [...preset.groups],
+          only,
         },
         progress,
         signal,
@@ -296,6 +306,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     stop,
     go,
     reset,
+    practice,
     preset,
     count,
     exportAudio,

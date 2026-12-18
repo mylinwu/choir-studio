@@ -2,7 +2,8 @@
 import { onMounted, ref } from "vue";
 import { Folder } from "lucide-vue-next";
 import { invoke } from "@tauri-apps/api/core";
-import { useLibrary, native } from "../../library";
+import { useLibrary } from "../../library";
+import { platform } from "../../platform";
 import { flushLogs, logFailure, reportError } from "../../logging";
 
 const lib = useLibrary();
@@ -16,7 +17,7 @@ const logs = ref<LogInfo>();
 const logBusy = ref(false);
 const logInfoError = ref("");
 async function refreshLogs() {
-  if (!native) return;
+  if (!platform.tauri) return;
   logInfoError.value = "";
   try {
     await flushLogs();
@@ -47,7 +48,11 @@ onMounted(refreshLogs);
             <div class="row">
               <span>故障诊断日志</span>
               <div class="spacer"></div>
-              <button :disabled="!native || logBusy" @click="openLogs">
+              <button
+                v-if="platform.logFolder"
+                :disabled="logBusy"
+                @click="openLogs"
+              >
                 <Folder :size="16" />{{ logBusy ? "正在打开…" : "打开日志文件夹" }}
               </button>
             </div>
@@ -59,9 +64,11 @@ onMounted(refreshLogs);
             </p>
             <p class="hint">
               {{
-                native
+                platform.logFolder
                   ? "自动记录运行异常，最多保留约 12 MB。遇到问题后，请将此文件夹压缩发给开发者，并说明操作步骤和发生时间。"
-                  : "请在桌面版中打开本地日志文件夹。"
+                  : platform.tauri
+                    ? "自动记录运行异常，最多保留约 12 MB。手机版无法直接打开日志文件夹，请向开发者说明操作步骤和发生时间。"
+                    : "请在桌面版中打开本地日志文件夹。"
               }}
             </p>
             <p class="hint">

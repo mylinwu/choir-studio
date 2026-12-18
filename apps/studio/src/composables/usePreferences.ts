@@ -1,0 +1,29 @@
+import { onMounted, onUnmounted, ref, watch } from "vue";
+import type { usePlayer } from "../player";
+
+// Appearance, default tone and saved export preset; stored in localStorage by both desktop and mobile screens.
+export function usePreferences(player: ReturnType<typeof usePlayer>) {
+  const { config, preset } = player;
+  const theme = ref<string>(localStorage.theme || "系统");
+  const media = matchMedia("(prefers-color-scheme: dark)");
+  function changeTheme() {
+    localStorage.theme = theme.value;
+    document.documentElement.classList.toggle(
+      "dark",
+      theme.value === "深色" || (theme.value === "系统" && media.matches),
+    );
+  }
+  watch(theme, changeTheme, { immediate: true });
+  watch(
+    () => config.tone,
+    (t) => (localStorage.tone = t),
+  );
+  config.tone = localStorage.tone || "柔和钢琴";
+  onMounted(() => {
+    media.addEventListener("change", changeTheme);
+    const saved = localStorage.getItem("export");
+    if (saved) Object.assign(preset, JSON.parse(saved));
+  });
+  onUnmounted(() => media.removeEventListener("change", changeTheme));
+  return { theme };
+}

@@ -2,10 +2,14 @@ import "./logging-init";
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import App from "./App.vue";
+import MobileApp from "./mobile/MobileApp.vue";
 import { installVueLogging, reportError } from "./logging";
+import { initPlatform, platform } from "./platform";
 import "./style.css";
+import "./mobile/mobile.css";
 try {
-  const app = createApp(App).use(createPinia());
+  await initPlatform();
+  const app = createApp(platform.mobile ? MobileApp : App).use(createPinia());
   installVueLogging(app);
   app.mount("#app");
 } catch (error) {
