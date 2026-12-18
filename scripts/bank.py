@@ -14,7 +14,7 @@ def cents(x,n):
  j=lo+np.argmax(amp[lo:int(target*1.14)+1])
  l,p,r=np.log(amp[j-1:j+2]+1e-9)
  return 1200*np.log2((j+.5*(l-r)/(l-2*p+r))/target)
-out=root/'apps/desktop/public/piano.bin'
+out=root/'apps/studio/public/piano.bin'
 with out.open('wb') as f:
  for n in range(42,76,3):
   p='resources/instruments/samples/'+['C','Ds','Fs','A'][n%12//3]+str(n//12-1)+'.mp3'

@@ -17,6 +17,7 @@ import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+APP_DIR = 'apps/studio'
 VERSION_RE = re.compile(r'\d+\.\d+\.\d+')
 SCHEMA = 'choir-studio-release-v1'
 VERSION_FILES = ('package.json', 'package-lock.json', 'src-tauri/tauri.conf.json',
@@ -47,7 +48,7 @@ def digest(path):
 
 
 def current_version(root):
-    app = root / 'apps/desktop'
+    app = root / APP_DIR
     versions = [read_json(app / 'package.json')['version'],
                 read_json(app / 'src-tauri/tauri.conf.json')['version'],
                 tomllib.loads((app / 'src-tauri/Cargo.toml').read_text(encoding='utf-8'))['package']['version']]
@@ -74,7 +75,7 @@ def next_version(current, bump='patch', explicit=None):
 
 def set_version(root, version):
     """仅替换应用自己的版本，保留配置格式与第三方依赖版本。"""
-    app = root / 'apps/desktop'
+    app = root / APP_DIR
     for name in VERSION_FILES:
         path = app / name
         text = path.read_bytes().decode('utf-8')
@@ -176,7 +177,7 @@ def notices(root, dest):
     for prefix in ('11-', '13-', '14-'):
         source = next((root / 'docs').glob(prefix + '*.md'))
         shutil.copyfile(source, dest / source.name)
-    app = root / 'apps/desktop'
+    app = root / APP_DIR
     shutil.copyfile(app / 'node_modules/mupdf/LICENSE', dest / 'AGPL-3.0.txt')
     rows = ['来源\t名称\t版本\t许可声明（含间接和可选依赖）']
     texts = []
@@ -212,7 +213,7 @@ def one_file(folder, pattern):
 
 
 def build(root, stage, version, args):
-    app = root / 'apps/desktop'
+    app = root / APP_DIR
     npm = shutil.which('npm.cmd' if sys.platform == 'win32' else 'npm')
     if not npm:
         raise RuntimeError('未找到 npm')
@@ -403,7 +404,7 @@ def main(argv=None, root=ROOT):
         if destination.exists():
             raise RuntimeError('发布目录已存在，拒绝覆盖')
         stage.mkdir(parents=True, exist_ok=False)
-        originals = {root / 'apps/desktop' / n: (root / 'apps/desktop' / n).read_bytes() for n in VERSION_FILES}
+        originals = {root / APP_DIR / n: (root / APP_DIR / n).read_bytes() for n in VERSION_FILES}
         applied = {}
         try:
             set_version(root, version)
@@ -432,7 +433,7 @@ def main(argv=None, root=ROOT):
         # 发布已成功；清理失败时保留新版本与新产物。
         prune_releases(root, destination, args.keep_releases)
         if args.keep_releases:
-            target = root / 'apps/desktop/src-tauri/target'
+            target = root / APP_DIR / 'src-tauri/target'
             for pattern in ('release/bundle/nsis/*.exe', '*/release/bundle/dmg/*.dmg'):
                 for path in target.glob(pattern):
                     if f'_{version}_' not in path.name:

@@ -20,11 +20,11 @@ class ReleaseTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix='choir-release-')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.app = self.root / 'apps/desktop'
+        self.app = self.root / 'apps/studio'
         for name in release.VERSION_FILES:
             dest = self.app / name
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / 'apps/desktop' / name, dest)
+            shutil.copyfile(ROOT / 'apps/studio' / name, dest)
         self.version = release.current_version(self.root)
         self.engine = self.root / 'engines/audiveris/manifest.json'
         self.engine.parent.mkdir(parents=True)
@@ -190,7 +190,7 @@ class ReleaseTests(unittest.TestCase):
         folder = next((self.root / 'release' / version).iterdir())
         self.assertEqual(release.verify(folder)['version'], version)
         with zipfile.ZipFile(folder / 'Source' / f'ChoirStudio-{version}-Source.zip') as z:
-            self.assertEqual(json.loads(z.read('apps/desktop/package.json'))['version'], version)
+            self.assertEqual(json.loads(z.read('apps/studio/package.json'))['version'], version)
 
     def test_dry_run_has_no_side_effects(self):
         with patch.object(release, 'git', return_value='abc1234'):
