@@ -102,6 +102,41 @@ fn capabilities() -> serde_json::Value {
     let mobile = cfg!(any(target_os = "android", target_os = "ios"));
     serde_json::json!({ "mobile": mobile, "omr": !mobile, "logFolder": !mobile })
 }
+// 其他应用（如微信）分享来的文件由 MainActivity 放在 cache/incoming/<时间戳>/ 下，取走后即删除。
+#[tauri::command]
+fn take_incoming(app: tauri::AppHandle) -> Result<Vec<serde_json::Value>, String> {
+    use base64::Engine;
+    let root = app.path().cache_dir().map_err(|e| e.to_string())?.join("incoming");
+    let Ok(dirs) = std::fs::read_dir(&root) else {
+        return Ok(vec![]);
+    };
+    let mut dirs: Vec<_> = dirs.flatten().map(|d| d.path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    let mut files = vec![];
+    for dir in dirs {
+        let found = std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|f| f.path())
+            .find(|p| p.is_file() && p.extension().is_some_and(|e| e != "part"));
+        if let Some(path) = found {
+            if let Ok(bytes) = std::fs::read(&path) {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+                files.push(serde_json::json!({ "name": name, "data": data }));
+            }
+        }
+        // 仍在复制中的目录只有 .part 文件，保留到下次再取。
+        if !std::fs::read_dir(&dir)
+            .map(|mut d| d.any(|f| f.is_ok_and(|f| f.path().extension().is_some_and(|e| e == "part"))))
+            .unwrap_or(false)
+        {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+    Ok(files)
+}
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     logging::install_panic_hook();
@@ -114,6 +149,7 @@ pub fn run() {
             logging::log_info,
             logging::open_log_folder,
             capabilities,
+            take_incoming,
             library,
             omr::start_recognition,
             omr::cancel_recognition,

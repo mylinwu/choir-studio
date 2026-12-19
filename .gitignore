@@ -12,6 +12,8 @@ release/
 *.mp3
 
 .artifacts/
+**/gen/android/keystore.properties
+*.jks
 *.choir
 *.mid
 !resources/instruments/samples/*.mp3

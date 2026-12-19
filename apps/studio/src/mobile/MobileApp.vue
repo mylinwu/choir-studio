@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, provide, ref } from "vue";
 import { LoaderCircle, X } from "lucide-vue-next";
 import { useLibrary } from "../library";
 import { usePlayer } from "../player";
+import { takeIncoming } from "../platform";
 import { useEditor } from "../composables/useEditor";
 import { usePreferences } from "../composables/usePreferences";
 import { editorKey, layersKey, playerKey, type Layers } from "./context";
@@ -44,10 +45,27 @@ lib.$subscribe(() => {
   if (lib.current && history.state?.layer !== "score" && !sheet.value)
     history.pushState({ layer: "score" }, "");
 });
+let importing = false;
+async function importIncoming() {
+  if (importing) return;
+  importing = true;
+  try {
+    for (const file of await takeIncoming()) await lib.importFile(file);
+  } catch (e) {
+    lib.fail(e, "导入分享的文件");
+  } finally {
+    importing = false;
+  }
+}
+function onVisible() {
+  if (document.visibilityState === "visible") void importIncoming();
+}
 onMounted(async () => {
   window.addEventListener("popstate", onPop);
+  document.addEventListener("visibilitychange", onVisible);
   try {
     await lib.init();
+    await importIncoming();
   } catch (e) {
     lib.fail(e, "应用初始化");
   }
@@ -55,6 +73,7 @@ onMounted(async () => {
 onUnmounted(() => {
   player.stop();
   window.removeEventListener("popstate", onPop);
+  document.removeEventListener("visibilitychange", onVisible);
 });
 </script>
 <template>

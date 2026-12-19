@@ -1,6 +1,6 @@
 {
   "name": "choir-studio",
-  "version": "0.2.1",
+  "version": "0.2.4",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "desktop": "tauri",
     "android:dev": "tauri android dev",
     "android:build": "tauri android build --debug --apk",
+    "android:release": "python ../../scripts/build-android.py",
     "test": "vitest run"
   },
   "dependencies": {

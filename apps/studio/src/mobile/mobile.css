@@ -456,9 +456,27 @@
   gap: 0;
   flex: none;
   padding-right: 2px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   border-bottom: 1px solid var(--line);
 }
+.m-tabs .m-chips {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-right: 14px;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+}
+.m-app .m-tabs button.m-icon {
+  width: 34px;
+  height: 36px;
+  min-height: 36px;
+  min-width: 0;
+}
 .m-tabs small {
+  flex: none;
+  white-space: nowrap;
   color: var(--sub);
   font-variant-numeric: tabular-nums;
 }
