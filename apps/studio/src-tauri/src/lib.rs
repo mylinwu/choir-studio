@@ -142,7 +142,10 @@ fn take_incoming(app: tauri::AppHandle) -> Result<Vec<serde_json::Value>, String
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     logging::install_panic_hook();
-    let result = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(mobile_homr::image_picker());
+    let result = builder
         .setup(|app| logging::init(app.handle()))
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
@@ -153,6 +156,8 @@ pub fn run() {
             capabilities,
             take_incoming,
             library,
+            #[cfg(target_os = "android")]
+            mobile_homr::pick_mobile_score_image,
             #[cfg(target_os = "android")]
             mobile_homr::recognize_mobile_image,
             #[cfg(target_os = "android")]

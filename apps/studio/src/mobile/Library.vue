@@ -20,7 +20,7 @@ import {
 } from "lucide-vue-next";
 import { useLibrary } from "../library";
 import { clock } from "../core";
-import { platform } from "../platform";
+import { pickMobileScoreImage, platform } from "../platform";
 import { layersKey, need } from "./context";
 import Sheet from "./Sheet.vue";
 
@@ -31,8 +31,7 @@ const query = ref("");
 const target = ref("");
 const prompt = ref({ mode: "", value: "" });
 const file = ref<HTMLInputElement>();
-const camera = ref<HTMLInputElement>();
-const album = ref<HTMLInputElement>();
+const pickingImage = ref(false);
 const folder = computed(() =>
   filter.value.startsWith("folder:") ? filter.value.slice(7) : "",
 );
@@ -101,6 +100,21 @@ async function picked(event: Event) {
   if (!chosen) return;
   await layers.close();
   void lib.importFile(chosen, folder.value);
+}
+async function chooseImage(camera: boolean) {
+  if (pickingImage.value) return;
+  pickingImage.value = true;
+  try {
+    const selected = await pickMobileScoreImage(camera);
+    if (selected) {
+      await layers.close();
+      void lib.importFile(selected, folder.value);
+    }
+  } catch (e) {
+    lib.fail(e, "读取谱面照片");
+  } finally {
+    pickingImage.value = false;
+  }
 }
 </script>
 <template>
@@ -188,15 +202,10 @@ async function picked(event: Event) {
       hidden
       @change="picked"
     />
-    <template v-if="platform.imageOmr">
-      <input ref="camera" type="file" accept="image/*" capture="environment" hidden @change="picked" />
-      <input ref="album" type="file" accept="image/*" hidden @change="picked" />
-    </template>
-
     <Sheet v-if="layers.sheet.value === 'import'" title="导入乐谱" @close="layers.close()">
       <template v-if="platform.imageOmr">
-        <button class="m-item" @click="camera?.click()"><Camera />拍照识谱</button>
-        <button class="m-item" @click="album?.click()"><Image />从相册选图</button>
+        <button class="m-item" :disabled="pickingImage" @click="chooseImage(true)"><Camera />拍照识谱</button>
+        <button class="m-item" :disabled="pickingImage" @click="chooseImage(false)"><Image />从相册选图</button>
         <p class="m-hint">支持单页五线谱，照片在手机上离线识别。请让整页入镜。</p>
       </template>
       <p class="m-hint">

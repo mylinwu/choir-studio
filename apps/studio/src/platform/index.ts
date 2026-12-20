@@ -40,5 +40,13 @@ export async function takeIncoming(): Promise<File[]> {
   );
 }
 
+export async function pickMobileScoreImage(camera: boolean) {
+  const item = await invoke<{ name: string; data: string } | null>("pick_mobile_score_image", { camera });
+  if (item) {
+    const bytes = Uint8Array.from(atob(item.data), (c) => c.charCodeAt(0));
+    return new File([bytes], item.name, { type: "image/*" });
+  }
+}
+
 export const OMR_UNAVAILABLE_ON_MOBILE =
   "此文件需要桌面版识谱。识别并校对后，可以把 .choir 工程传到手机导入。";

@@ -1,18 +1,77 @@
 use partsong_native_reader::{PageIn, Reader};
 use std::{
+    io::Read,
+    path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, OnceLock,
     },
     time::Instant,
 };
-use tauri::{ipc::InvokeBody, path::BaseDirectory, AppHandle, Emitter, Manager};
+use tauri::{
+    ipc::InvokeBody, path::BaseDirectory, plugin, AppHandle, Emitter, Manager, State, Wry,
+};
 use tauri_plugin_fs::FsExt;
 
 const MAX_PNG: usize = 24 * 1024 * 1024;
 const MAX_PIXELS: usize = 5_000_000;
 static READER: OnceLock<Reader> = OnceLock::new();
 static ACTIVE: Mutex<Option<(String, Arc<AtomicBool>)>> = Mutex::new(None);
+
+pub struct ImagePicker(plugin::PluginHandle<Wry>);
+
+pub fn image_picker() -> plugin::TauriPlugin<Wry> {
+    plugin::Builder::new("score-image-picker")
+        .setup(|app, api| {
+            app.manage(ImagePicker(api.register_android_plugin(
+                "studio.choir.app",
+                "ScoreImagePickerPlugin",
+            )?));
+            Ok(())
+        })
+        .build()
+}
+
+#[tauri::command]
+pub async fn pick_mobile_score_image(
+    app: AppHandle,
+    picker: State<'_, ImagePicker>,
+    camera: bool,
+) -> Result<Option<serde_json::Value>, String> {
+    use base64::Engine;
+    let response: serde_json::Value = picker
+        .0
+        .run_mobile_plugin_async("pick", serde_json::json!({ "camera": camera }))
+        .await
+        .map_err(|e| e.to_string())?;
+    if response.is_null() {
+        return Ok(None);
+    }
+    let file = response["file"].as_str().ok_or("没有收到照片")?;
+    if !file.starts_with("picked-")
+        || Path::new(file).file_name().and_then(|s| s.to_str()) != Some(file)
+    {
+        return Err("照片临时文件无效".into());
+    }
+    let path = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("score-image-picker")
+        .join(file);
+    let name = response["name"].as_str().unwrap_or("谱面").to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        const LIMIT: usize = 64 * 1024 * 1024;
+        let mut bytes = Vec::new();
+        let result = std::fs::File::open(&path).and_then(|source| source.take((LIMIT + 1) as u64).read_to_end(&mut bytes));
+        let _ = std::fs::remove_file(&path);
+        result.map_err(|e| format!("读取照片失败：{e}"))?;
+        if bytes.is_empty() || bytes.len() > LIMIT {
+            return Err("照片为空或超过 64 MB".into());
+        }
+        Ok(Some(serde_json::json!({ "name": name, "data": base64::engine::general_purpose::STANDARD.encode(bytes) })))
+    }).await.map_err(|e| e.to_string())?
+}
 
 struct Job;
 
