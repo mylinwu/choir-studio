@@ -1,6 +1,10 @@
 {
   "identifier": "studio.choir.app",
   "bundle": {
-    "resources": null
+    "resources": {
+      "../../../.artifacts/omr/Audiveris/": null,
+      "../../../.artifacts/homr-models/": "homr-models/",
+      "../../../engines/homr/NOTICE.txt": "homr-models/NOTICE.txt"
+    }
   }
 }

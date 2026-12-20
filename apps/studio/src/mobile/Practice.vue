@@ -64,12 +64,13 @@ const tabs = computed(() => [
   "校对",
 ]);
 const saved = localStorage.getItem("score-view-" + lib.current);
+const inferredImage = computed(() => ["Audiveris", "homr"].includes(s.value?.engine || ""));
 const tab = ref(
   saved === "五线谱" ||
     saved === "音符视图" ||
     (saved === "原谱" && s.value?.pages.length)
     ? saved
-    : s.value?.pages.length
+    : s.value?.pages.length && s.value.engine !== "homr"
       ? "原谱"
       : "五线谱",
 );
@@ -83,7 +84,7 @@ const kind = computed(() => {
   if (
     tab.value === "五线谱" ||
     (tab.value === "校对" &&
-      (!score.pages.length || score.engine === "Audiveris"))
+      (!score.pages.length || inferredImage.value))
   )
     return "staff";
   return tab.value === "音符视图" || !score.pages.length ? "roll" : "sheet";
@@ -98,7 +99,7 @@ const sheetMode = computed(
     !!s.value?.pages.length &&
     tab.value !== "五线谱" &&
     tab.value !== "音符视图" &&
-    !(tab.value === "校对" && s.value?.engine === "Audiveris"),
+    !(tab.value === "校对" && inferredImage.value),
 );
 function turnSheet(delta: number) {
   const score = s.value;

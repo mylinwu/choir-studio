@@ -36,6 +36,7 @@ export type Score = {
   /** 原谱图片顺时针旋转角度，仅影响显示与坐标换算。 */
   imageRotation?: number;
   xml?: string;
+  sharedStaffVoices?: boolean;
   revised?: boolean;
   meters?: { t: number; value: string }[];
 };

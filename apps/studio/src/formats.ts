@@ -215,8 +215,28 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
     doc.querySelector("work-title,movement-title")?.textContent || title;
   s.voices = [];
   const parts = Array.from(doc.querySelectorAll("score-partwise > part"));
+  const staffCounts = parts.map((part) =>
+    Math.max(1, ...Array.from(part.querySelectorAll("staves,staff"), (x) => +(x.textContent || 1))),
+  );
+  if (staffCounts.some((count) => count > 32)) throw Error("谱表过多");
+  const sharedStaffVoices = staffCounts.reduce((sum, count) => sum + count, 0) === 2
+    ? parts.map((part, i) => {
+        const voices = Array.from({ length: staffCounts[i] }, () => new Set<string>());
+        for (const note of part.querySelectorAll("measure > note")) {
+          if (!note.querySelector("pitch") || !Number(note.querySelector("duration")?.textContent)) continue;
+          const staff = Number(note.querySelector("staff")?.textContent || 1) - 1;
+          voices[staff]?.add(note.querySelector("voice")?.textContent?.trim() || "");
+        }
+        return voices.map((ids) => [...ids].sort((a, b) => a.localeCompare(b, "en", { numeric: true })));
+      })
+    : undefined;
+  if (sharedStaffVoices?.flat().every((ids) => ids.length === 2 && ids.every(Boolean))) {
+    s.voices = [...satb];
+    s.sharedStaffVoices = true;
+  }
   const tempos = new Map<number, number>(),
     repeats = new Map<number, number>();
+  let offset = 0;
   for (const [pi, part] of parts.entries()) {
     let div = 1,
       beats = 4,
@@ -230,17 +250,11 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
     const names =
       doc.querySelectorAll("score-part")[pi]?.querySelector("part-name")
         ?.textContent || "声部 " + (pi + 1);
-    const staves = Math.max(
-      1,
-      ...Array.from(
-        part.querySelectorAll("staves,staff"),
-        (x) => +(x.textContent || 1),
-      ),
-    );
-    if (staves > 32) throw Error("谱表过多");
-    const vi = s.voices.length;
-    for (let i = 0; i < staves; i++)
-      s.voices.push(names + (staves > 1 ? " " + (i + 1) : ""));
+    const staves = staffCounts[pi];
+    if (!s.sharedStaffVoices) {
+      for (let i = 0; i < staves; i++)
+        s.voices.push(names + (staves > 1 ? " " + (i + 1) : ""));
+    }
     for (const [mi, b] of Array.from(part.children).entries()) {
       const start = s.bars[mi];
       if (start == null) throw Error("各分谱小节数不一致");
@@ -362,8 +376,12 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
           : (+get("octave") + 1) * 12 +
             [0, 2, 4, 5, 7, 9, 11]["CDEFGAB".indexOf(get("step"))] +
             +get("alter");
+        const staff = (+get("staff") || 1) - 1;
+        const voice = s.sharedStaffVoices
+          ? staff * 2 + Math.max(0, sharedStaffVoices![pi][staff]?.indexOf(get("voice").trim()) ?? -1)
+          : staff;
         s.notes.push({
-          v: vi + (+get("staff") || 1) - 1,
+          v: offset + voice,
           staff: pi,
           m: written ? written + transpose : 0,
           written,
@@ -381,6 +399,7 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
       if (d && Math.abs(d - (s.bars[mi + 1] - start)) > 1)
         s.issues.push(names + " 第 " + (mi + 1) + " 小节时值不齐");
     }
+    offset += staves * (s.sharedStaffVoices ? 2 : 1);
   }
   if (!s.meters.some((m) => !m.t)) inferMeter(s);
   if (!tempos.has(0)) {
@@ -422,7 +441,7 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
           .map((p) => ({ ...p, t: p.t + delta })),
       ];
     }
-  distribute(s, force);
+  if (!s.sharedStaffVoices) distribute(s, force);
   check(s);
   return s;
 }

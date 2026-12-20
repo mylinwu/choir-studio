@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release as rel  # noqa: E402
+import prepare_homr  # noqa: E402
 
 ROOT = rel.ROOT
 APP = ROOT / rel.APP_DIR
@@ -226,6 +227,7 @@ def main(argv=None):
     if args.dry_run:
         return
     with rel.release_lock(ROOT):
+        prepare_homr.prepare()
         originals = {APP / n: (APP / n).read_bytes() for n in rel.VERSION_FILES}
         done = False
         try:

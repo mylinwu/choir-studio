@@ -1,6 +1,6 @@
 import { reportError, writeLog } from "./logging";
 import { assess } from "./inference";
-import { photo, recognize } from "./recognition";
+import { photo, recognize, recognizeMobileImage } from "./recognition";
 import { defineStore } from "pinia";
 import { ref, shallowRef, computed, toRaw } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -233,6 +233,8 @@ export const useLibrary = defineStore("library", () => {
   async function importFile(file: File | string, folder = "", force = false) {
     const title =
       typeof file === "string" ? file.split(/[\\/]/).pop()! : file.name;
+    const image = /\.(jpe?g|png|bmp|webp|tiff?|heic|heif)$/i.test(title) ||
+      (typeof file !== "string" && file.type.startsWith("image/"));
     await run("读取 " + title, async (signal, report) => {
       if (
         (typeof file === "string" ? (await stat(file)).size : file.size) >
@@ -240,8 +242,7 @@ export const useLibrary = defineStore("library", () => {
       )
         throw Error("文件超过 64 MB");
       if (
-        !platform.omr &&
-        /\.(jpe?g|png|bmp|webp|tiff?)$/i.test(title)
+        !platform.omr && !platform.imageOmr && image
       )
         throw Error(
           platform.mobile
@@ -259,7 +260,12 @@ export const useLibrary = defineStore("library", () => {
       let s: Score,
         base: Score | null = null;
       const name = title.replace(/\.[^.]+$/, "");
-      if (/\.choir$/i.test(title)) {
+      if (platform.imageOmr && image) {
+        const result = await recognizeMobileImage(data, name, signal, report);
+        s = result.score;
+        s.pages = ["data:image/png;base64," + enc(result.png)];
+        assess(s);
+      } else if (/\.choir$/i.test(title)) {
         ({ s, base } = unpack(data));
       } else {
         const ext = title.split(".").pop()!.toLowerCase();

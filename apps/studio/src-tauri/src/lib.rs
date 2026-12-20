@@ -5,6 +5,8 @@ use std::{
 };
 use tauri::Manager;
 mod logging;
+#[cfg(target_os = "android")]
+mod mobile_homr;
 mod omr;
 // Android has no linkable system SQLite, so the bundled copy from libsqlite3-sys provides the symbols.
 #[cfg(target_os = "android")]
@@ -100,7 +102,7 @@ async fn library(
 #[tauri::command]
 fn capabilities() -> serde_json::Value {
     let mobile = cfg!(any(target_os = "android", target_os = "ios"));
-    serde_json::json!({ "mobile": mobile, "omr": !mobile, "logFolder": !mobile })
+    serde_json::json!({ "mobile": mobile, "omr": !mobile, "imageOmr": cfg!(target_os = "android"), "logFolder": !mobile })
 }
 // 其他应用（如微信）分享来的文件由 MainActivity 放在 cache/incoming/<时间戳>/ 下，取走后即删除。
 #[tauri::command]
@@ -151,6 +153,10 @@ pub fn run() {
             capabilities,
             take_incoming,
             library,
+            #[cfg(target_os = "android")]
+            mobile_homr::recognize_mobile_image,
+            #[cfg(target_os = "android")]
+            mobile_homr::cancel_mobile_recognition,
             omr::start_recognition,
             omr::cancel_recognition,
             omr::get_engine_status,

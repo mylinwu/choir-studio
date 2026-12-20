@@ -1,5 +1,6 @@
 *.iml
 .gradle
+/.kotlin/
 /local.properties
 /.idea/caches
 /.idea/libraries
@@ -18,3 +19,4 @@ keystore.properties
 
 /.tauri
 /tauri.settings.gradle
+/app/src/main/assets/homr-models/

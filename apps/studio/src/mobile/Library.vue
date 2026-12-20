@@ -2,11 +2,13 @@
 import { computed, ref } from "vue";
 import {
   Check,
+  Camera,
   Copy,
   FileMusic,
   FileUp,
   Folder,
   FolderInput,
+  Image,
   Pencil,
   Plus,
   RotateCcw,
@@ -18,6 +20,7 @@ import {
 } from "lucide-vue-next";
 import { useLibrary } from "../library";
 import { clock } from "../core";
+import { platform } from "../platform";
 import { layersKey, need } from "./context";
 import Sheet from "./Sheet.vue";
 
@@ -28,6 +31,8 @@ const query = ref("");
 const target = ref("");
 const prompt = ref({ mode: "", value: "" });
 const file = ref<HTMLInputElement>();
+const camera = ref<HTMLInputElement>();
+const album = ref<HTMLInputElement>();
 const folder = computed(() =>
   filter.value.startsWith("folder:") ? filter.value.slice(7) : "",
 );
@@ -89,9 +94,10 @@ async function copy() {
     )
     .catch((e) => lib.fail(e, "复制工程"));
 }
-async function picked() {
-  const chosen = file.value?.files?.[0];
-  if (file.value) file.value.value = "";
+async function picked(event: Event) {
+  const input = event.currentTarget as HTMLInputElement;
+  const chosen = input.files?.[0];
+  input.value = "";
   if (!chosen) return;
   await layers.close();
   void lib.importFile(chosen, folder.value);
@@ -182,12 +188,21 @@ async function picked() {
       hidden
       @change="picked"
     />
+    <template v-if="platform.imageOmr">
+      <input ref="camera" type="file" accept="image/*" capture="environment" hidden @change="picked" />
+      <input ref="album" type="file" accept="image/*" hidden @change="picked" />
+    </template>
 
     <Sheet v-if="layers.sheet.value === 'import'" title="导入乐谱" @close="layers.close()">
+      <template v-if="platform.imageOmr">
+        <button class="m-item" @click="camera?.click()"><Camera />拍照识谱</button>
+        <button class="m-item" @click="album?.click()"><Image />从相册选图</button>
+        <p class="m-hint">支持单页五线谱，照片在手机上离线识别。请让整页入镜。</p>
+      </template>
       <p class="m-hint">
-        手机端支持 MusicXML / MXL、MIDI、电子版 PDF 和 .choir 工程。
+        文件导入支持 MusicXML / MXL、MIDI、电子版 PDF 和 .choir 工程。
       </p>
-      <p class="m-note">
+      <p v-if="!platform.imageOmr" class="m-note">
         照片和扫描件需要在电脑版识谱。请在电脑版 Choir Studio 中导入并校对，再通过「分享」保存
         .choir 工程，发送到手机后在这里导入。
       </p>

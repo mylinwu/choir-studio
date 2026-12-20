@@ -1,6 +1,6 @@
 # Android 开发与构建
 
-Android 版与桌面版共用 `apps/studio` 这一个 Tauri 2 应用。启动时前端调用 Rust 的 `capabilities` 命令，得到 `{ mobile, omr, logFolder }`，据此挂载桌面界面（`App.vue`）或手机界面（`mobile/MobileApp.vue`）。算法、曲库、播放与导出代码两端共用。
+Android 版与桌面版共用 `apps/studio` 这一个 Tauri 2 应用。启动时前端调用 Rust 的 `capabilities` 命令，得到 `{ mobile, omr, imageOmr, logFolder }`，据此选择界面和可用的导入入口。曲库、播放与导出代码两端共用。
 
 Android 交付带固定签名的 **release APK**，由 `scripts/build-android.py` 构建，不属于 `scripts/release.py` 的桌面发布批次；没有应用商店发布流程，也没有 iOS 版本。
 
@@ -18,7 +18,9 @@ Android 交付带固定签名的 **release APK**，由 `scripts/build-android.py
 
 ## 常用命令
 
-在 `apps/studio` 中执行：
+首次编译 Android 调试包或调试应用前，在仓库根目录执行 `python scripts/prepare_homr.py` 准备固定版本的 homr 模型。已有上游权重时可以用 `--cache <目录>` 校验并复用。发布脚本会自动执行权重准备。
+
+然后在 `apps/studio` 中执行：
 
 ```powershell
 npm ci
@@ -46,14 +48,20 @@ adb shell am start -n studio.choir.app/.MainActivity
 | 项目 | 桌面版 | Android 版 |
 | --- | --- | --- |
 | 应用标识 | `studio.choir.desktop` | `studio.choir.app`（`tauri.android.conf.json`） |
-| 识谱引擎 | 内置 Audiveris | 不包含，APK 内无 Audiveris |
-| 导入 | MusicXML、MXL、MIDI、电子版 PDF、图片、`.choir` | 除图片与扫描件外相同 |
+| 识谱引擎 | Audiveris | homr，模型打入 APK，安装后可离线使用 |
+| 导入 | MusicXML、MXL、MIDI、电子版 PDF、图片、`.choir` | MusicXML、MXL、MIDI、电子版 PDF、单页五线谱图片、`.choir` |
 | 导出 | 批量 ZIP 与单文件 | 每次一份 MP3 或 WAV，不做批量 |
 | 保存 | 系统对话框 | 系统「另存为」对话框 |
 | 日志 | 可打开日志文件夹 | 照常记录，不能打开文件夹 |
 | 界面 | 三栏 | 竖屏单栏、底部面板，返回键逐层关闭面板再回曲库 |
 
-手机端收到图片或没有矢量内容的 PDF 时，提示用户在电脑版导入并校对，再通过「分享」保存 `.choir` 传到手机。
+## 手机端拍照识谱
+
+1. 在曲库点「导入」，选「拍照识谱」或「从相册选图」。使用一张完整的印刷五线谱，镜头尽量正对纸面。
+2. 识别成功后自动打开练习页。点击一个声部按钮可独奏，点「原谱」能看拍下的谱面，点「校对」可以核对识出的音符。
+3. 双谱表各有两个明确的 MusicXML 声部时，按谱表顺序和声部编号映射为 SATB，保留同音、交叉和独立时值。四声部命名可继续在应用中调整。
+
+Android 包含五个固定版本的模型，由 `src-tauri/src/mobile_homr.rs` 在后台调用 Partsong 的原生 homr 移植，转换出 MusicXML 后交给现有导入器。若导入扫描版 PDF，请在电脑端识谱、校对，再保存 `.choir` 传到手机。手写谱、简谱和多张图片的自动拼接不属于这版拍照识谱范围。[调研与样本对照](18-手机端图片识谱调研.md) · [引擎与权重署名](../engines/homr/NOTICE.txt)
 
 ## 代码位置
 
@@ -76,7 +84,7 @@ adb shell am start -n studio.choir.app/.MainActivity
 - 校对：点击音符、修改、应用、撤销、重做。
 - 导出一份 MP3：保存对话框带正确文件名，文件为有效的 MPEG-1 Layer 3，约 1.35 MB。
 - 保存 `.choir`：文件是有效的 zip，用 adb 推回设备后可重新导入。
-- 导入图片与无矢量乐谱的 PDF：显示友好提示。PDF 先经过 MuPDF 解析线程，应用日志记录「矢量谱结构不明确」，说明 MuPDF WASM 在 WebView 内可运行。
+- 导入无矢量乐谱的 PDF：显示桌面识谱提示。PDF 先经过 MuPDF 解析线程，应用日志记录「矢量谱结构不明确」，说明 MuPDF WASM 在 WebView 内可运行。
 - 深色模式跟随系统。
 
 ## 已知限制

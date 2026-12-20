@@ -1,0 +1,16 @@
+Choir Studio for Android uses the homr optical music recognition models by
+Christian Liebhardt and contributors through the native Partsong reader.
+
+Partsong reader (AGPL-3.0-only), source at the packaged revision:
+https://github.com/pzfreo/partsong/tree/514b29c6ae4b6b07dbdccf6a82914c0afaa01304/native/reader
+https://github.com/pzfreo/partsong/blob/514b29c6ae4b6b07dbdccf6a82914c0afaa01304/LICENSE
+
+homr-rs (AGPL-3.0), source at the packaged revision:
+https://github.com/pzfreo/homr-rs/tree/51353c01804b18a1c0cbf2dfb00f5935e9086fe4
+
+Unmodified homr model weights (CC BY-SA 4.0):
+https://github.com/liebharc/homr/releases/tag/onnx_checkpoints
+https://github.com/liebharc/homr/blob/main/LICENSE_WEIGHTS.md
+https://creativecommons.org/licenses/by-sa/4.0/
+
+The build source for this APK is provided alongside the test build.

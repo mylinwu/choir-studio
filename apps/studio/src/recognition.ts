@@ -3,6 +3,66 @@ import { listen } from "@tauri-apps/api/event";
 import { musicxml } from "./formats";
 import { check } from "./core";
 
+export async function recognizeMobileImage(
+  data: Uint8Array,
+  title: string,
+  signal: AbortSignal,
+  report: (text: string, v: number) => void,
+) {
+  report("正在读取谱面图片", 0.05);
+  const bitmap = await createImageBitmap(new Blob([data.slice().buffer]), {
+    imageOrientation: "from-image",
+  }).catch(() => { throw Error("无法打开这张图片，请换用 JPG、PNG 或 WebP 图片"); });
+  const canvas = document.createElement("canvas");
+  try {
+    const scale = Math.min(1, 3000 / Math.max(bitmap.width, bitmap.height), Math.sqrt(4_900_000 / (bitmap.width * bitmap.height)));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) throw Error("无法处理谱面图片");
+    context.fillStyle = "white";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  } finally {
+    bitmap.close();
+  }
+  const low = Math.min(canvas.width, canvas.height) < 850;
+  const encoded = await new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((blob) => blob ? resolve(blob) : reject(Error("无法处理谱面图片")), "image/png"),
+  );
+  canvas.width = canvas.height = 0;
+  const png = new Uint8Array(await encoded.arrayBuffer());
+  const id = crypto.randomUUID();
+  const unlisten = await listen<{ id: string; stage: string }>("mobile-recognition", ({ payload }) => {
+    if (payload.id === id && !signal.aborted)
+      report(payload.stage, payload.stage === "正在识别音符和声部" ? 0.55 : 0.18);
+  });
+  const cancel = () => { void invoke("cancel_mobile_recognition", { id }).catch(() => {}); };
+  signal.addEventListener("abort", cancel);
+  try {
+    if (signal.aborted) throw Error("已取消");
+    const result = await invoke<{ xml: string; ms: number }>("recognize_mobile_image", png, {
+      headers: { "x-job": id },
+    });
+    if (signal.aborted) throw Error("已取消");
+    report("正在核对识谱结果", 0.92);
+    let score;
+    try {
+      score = musicxml(new TextEncoder().encode(result.xml), title);
+    } catch (e) {
+      throw Error("识谱结果无法试听：" + String(e).replace(/^Error: /, "") + "。请尝试重拍整页。", { cause: e });
+    }
+    score.engine = "homr";
+    score.recognitionMs = result.ms;
+    score.issues.push("照片识谱可能漏音或漏行，请对照原谱确认首末小节和各声部");
+    if (low) score.issues.push("图片分辨率偏低，建议用清晰原件重拍");
+    return { score, png };
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    unlisten();
+  }
+}
+
 // Estimate page orientation from horizontal projections of dark pixels, without altering source files.
 export async function photo(data: Uint8Array) {
   const bitmap = await createImageBitmap(new Blob([data.slice().buffer]), {

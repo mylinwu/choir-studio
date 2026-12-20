@@ -69,5 +69,31 @@ describe("音乐交换及离线音频", () => {
     expect(split(n, 2, 3)).toBe(true);
     expect(n.map((a) => a.v)).toEqual([2, 3, 2, 2, 3]);
   });
+  it.each([false, true])("保留双谱表 SATB 声部与交叉音高（分谱 %s）", (separateParts) => {
+    const note = (step: string, octave: number, duration: number, voice: number, staff: number) =>
+      `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>${duration}</duration><voice>${voice}</voice><staff>${staff}</staff></note>`;
+    const rewind = '<backup><duration>4</duration></backup>';
+    const meter = '<divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>';
+    const top = note('C', 4, 2, 1, 1) + note('G', 4, 2, 1, 1) + rewind + note('E', 4, 4, 2, 1);
+    const staff = separateParts ? 1 : 2;
+    const bottom = note('E', 3, 2, 1, staff) +
+      `<note><rest/><duration>2</duration><voice>1</voice><staff>${staff}</staff></note>` +
+      rewind + note('C', 3, 4, 2, staff);
+    const xml = separateParts
+      ? `<part id="P1"><measure><attributes>${meter}</attributes>${top}</measure></part><part id="P2"><measure><attributes>${meter}</attributes>${bottom}</measure></part>`
+      : `<part id="P1"><measure><attributes>${meter}<staves>2</staves></attributes>${top}${rewind}${bottom}</measure></part>`;
+    const data = strToU8(`<score-partwise>${xml}</score-partwise>`);
+    const s = musicxml(data, "双谱表合唱", true);
+    expect(s.voices).toEqual(["女高音", "女低音", "男高音", "男低音"]);
+    expect(s.issues.join()).not.toContain("按音高拆分");
+    expect(s.sharedStaffVoices).toBe(true);
+    const restored = unpack(pack(s)).s;
+    expect(restored.voices.map((_, i) => events(restored).filter((n) => n.v === i).map((n) => [n.m, n.t / Q, n.d / Q]))).toEqual([
+      [[60, 0, 2], [67, 2, 2]],
+      [[64, 0, 4]],
+      [[52, 0, 2]],
+      [[48, 0, 4]],
+    ]);
+  });
   it("损坏的工程不应生成音频", () => expect(() => check(empty(""))).toThrow());
 });

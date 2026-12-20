@@ -1,6 +1,6 @@
 {
   "productName": "Choir Studio",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "identifier": "studio.choir.desktop",
   "build": {
     "frontendDist": "../dist",

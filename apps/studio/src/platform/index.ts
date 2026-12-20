@@ -3,6 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 export type Capabilities = {
   mobile: boolean;
   omr: boolean;
+  imageOmr: boolean;
   logFolder: boolean;
 };
 
@@ -15,6 +16,7 @@ export const platform: Capabilities & { tauri: boolean } = {
   tauri: isTauri(),
   mobile: query !== null && query !== "0",
   omr: isTauri(),
+  imageOmr: false,
   logFolder: isTauri(),
 };
 
@@ -39,4 +41,4 @@ export async function takeIncoming(): Promise<File[]> {
 }
 
 export const OMR_UNAVAILABLE_ON_MOBILE =
-  "手机端暂不支持照片和扫描件识谱。请在电脑版 Choir Studio 中导入并校对，再通过「分享」保存 .choir 工程，发送到手机后导入。";
+  "此文件需要桌面版识谱。识别并校对后，可以把 .choir 工程传到手机导入。";

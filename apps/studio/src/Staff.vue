@@ -57,6 +57,7 @@ async function draw() {
     const original =
       !!s.xml &&
       !s.revised &&
+      !s.sharedStaffVoices &&
       p.only < 0 &&
       !s.xml.includes("<repeat") &&
       !s.issues.some((x) => x.includes("拆分共用谱表"));
