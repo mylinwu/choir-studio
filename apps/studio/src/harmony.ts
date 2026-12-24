@@ -179,9 +179,12 @@ export function arrangePiano(score: Score, style: PianoStyle) {
     ];
     const fifth = bass + ((chord.tones[2] - chord.tones[0] + 12) % 12);
     const tenth = bass + 12 + ((chord.tones[1] - chord.tones[0] + 12) % 12);
+    const [high, middle] = block.filter(
+      (pitch) => pitch % 12 !== chord.tones[0],
+    );
     const patterns = {
       arpeggio: broken,
-      alberti: [bass, block[0], block[1], block[0]],
+      alberti: [bass, high, middle, high],
       wide: [
         bass,
         fifth,

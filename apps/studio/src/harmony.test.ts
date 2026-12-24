@@ -208,3 +208,15 @@ it("三连分解每拍有一组完整的三连音标记", () => {
   expect(xml.querySelectorAll('tuplet[type="start"]')).toHaveLength(4);
   expect(xml.querySelectorAll('tuplet[type="stop"]')).toHaveLength(4);
 });
+
+it("阿尔贝蒂低音在 A 小调保留小三度", () => {
+  const score = melody([69, 69]);
+  addPiano(score);
+  const notes = arrangePiano(score, "alberti")!;
+  expect(
+    notes
+      .filter((n) => n.v)
+      .slice(0, 4)
+      .map((n) => n.m),
+  ).toEqual([45, 52, 48, 52]);
+});
