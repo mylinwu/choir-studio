@@ -1,6 +1,7 @@
 import { ref, computed, watch, shallowRef } from "vue";
 import { Q, check, type Note, type PianoStyle, type Score } from "../core";
 import { arrangePiano } from "../harmony";
+import { correctInitialMeter } from "../notation";
 import type { useLibrary } from "../library";
 import type { usePlayer } from "../player";
 
@@ -175,19 +176,16 @@ export function useEditor(
     go(a.start);
   }
   function setMeter(meter: string) {
-    // Meter edits survive note undo/redo. Earlier revisions must also render
-    // the corrected meter instead of falling back to the original XML.
-    for (const revision of [...undo.value, ...redo.value])
-      revision.revised = true;
     const score = lib.score!;
     lib.edit({
       ...score,
+      // Meter edits survive note undo/redo, including a return to the original melody.
+      xml: score.xml && correctInitialMeter(score.xml, meter),
       meter,
       meters: [
         { t: 0, value: meter },
         ...(score.meters || []).filter((m) => m.t > 0),
       ],
-      revised: true,
       issues: score.issues.filter(
         (x) => !x.startsWith("拍号不清") && !x.startsWith("未读到拍号"),
       ),

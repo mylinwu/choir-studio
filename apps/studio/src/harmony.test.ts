@@ -2,6 +2,7 @@
 import { expect, it } from "vitest";
 import { Q, check, empty, type Score } from "./core";
 import { withPiano } from "./notation";
+import { useEditor } from "./composables/useEditor";
 import { addPiano, arrangePiano } from "./harmony";
 import { midi, pack, toMidi, unpack } from "./formats";
 import { variants } from "./sound";
@@ -141,11 +142,23 @@ it("加入伴奏分谱保留调号和歌词，两个分谱 ID 各自对应", () 
   s.xml =
     '<score-partwise><part-list><score-part id="P1"/></part-list><part id="P1"><measure><attributes><key><fifths>2</fifths></key></attributes><note><lyric><text>春</text></lyric></note></measure></part></score-partwise>';
   addPiano(s);
-  const combined = withPiano(s);
+  const lib = { score: s, edit(next: Score) { this.score = next; } };
+  const editor = useEditor(
+    lib as Parameters<typeof useEditor>[0],
+    {} as Parameters<typeof useEditor>[1],
+  );
+  editor.change(s.notes.map(n => n.v ? n : { ...n, m: 65 }));
+  editor.setMeter("2/2");
+  editor.back();
+  expect(lib.score.revised).toBeFalsy();
+  expect(lib.score.meter).toBe("2/2");
+  const combined = withPiano(lib.score);
   expect(combined.startsWith("<?xml")).toBe(true);
   const xml = new DOMParser().parseFromString(combined, "application/xml");
   expect(xml.querySelector("lyric text")?.textContent).toBe("春");
   expect(xml.querySelector("key fifths")?.textContent).toBe("2");
+  expect(xml.querySelector("time beats")?.textContent).toBe("2");
+  expect(xml.querySelector("time beat-type")?.textContent).toBe("2");
   for (const selector of ["score-part", "part"])
     expect(Array.from(xml.querySelectorAll(selector), (n) => n.id)).toEqual([
       "P1",

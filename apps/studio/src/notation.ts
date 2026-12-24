@@ -129,6 +129,32 @@ export function notation(s: Score, only = -1) {
   return xml + "</score-partwise>";
 }
 
+export function correctInitialMeter(xml: string, meter: string) {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  if (doc.querySelector("parsererror")) return xml;
+  const [beats, unit] = meter.split("/");
+  for (const part of doc.querySelectorAll("score-partwise > part")) {
+    const measure = part.querySelector("measure");
+    if (!measure) continue;
+    let attributes = measure.querySelector("attributes");
+    if (!attributes) {
+      attributes = doc.createElement("attributes");
+      measure.prepend(attributes);
+    }
+    const time = doc.createElement("time");
+    for (const [name, value] of [["beats", beats], ["beat-type", unit]]) {
+      const element = doc.createElement(name);
+      element.textContent = value;
+      time.append(element);
+    }
+    const previous = attributes.querySelector("time");
+    if (previous) previous.replaceWith(time);
+    else attributes.insertBefore(time, attributes.querySelector("staves, clef, transpose"));
+  }
+  return '<?xml version="1.0" encoding="UTF-8"?>' +
+    new XMLSerializer().serializeToString(doc.documentElement);
+}
+
 // Keep the original melody's lyrics, key and articulation when adding a piano staff.
 export function withPiano(score: Score) {
   const parser = new DOMParser();
