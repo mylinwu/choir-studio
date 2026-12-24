@@ -371,7 +371,7 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
           t += dur;
         }
         extent = Math.max(extent, t, pt + dur);
-        const written = a.querySelector("rest")
+        const written = a.querySelector("rest,unpitched")
           ? 0
           : (+get("octave") + 1) * 12 +
             [0, 2, 4, 5, 7, 9, 11]["CDEFGAB".indexOf(get("step"))] +

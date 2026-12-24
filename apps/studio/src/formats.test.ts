@@ -97,3 +97,12 @@ describe("音乐交换及离线音频", () => {
   });
   it("损坏的工程不应生成音频", () => expect(() => check(empty(""))).toThrow());
 });
+
+it("简谱节奏 X 保留时值且不产生低音 C", () => {
+  const score = musicxml(strToU8(`<score-partwise><part><measure>
+    <attributes><divisions>1</divisions></attributes>
+    <note><unpitched/><duration>1</duration></note>
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+  </measure></part></score-partwise>`), "节奏");
+  expect(score.notes.map(n => [n.t, n.m])).toEqual([[0, 0], [Q, 60]]);
+});
