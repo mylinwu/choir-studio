@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, watch, ref, nextTick } from "vue";
 import { type Score, type Note, colors, Q } from "./core";
-import { notation } from "./notation";
+import { notation, withPiano } from "./notation";
 const p = defineProps<{
   score: Score;
   tick: number;
@@ -57,7 +57,6 @@ async function draw() {
     const original =
       !!s.xml &&
       !s.revised &&
-      s.pianoTrack == null &&
       !s.sharedStaffVoices &&
       p.only < 0 &&
       !s.xml.includes("<repeat") &&
@@ -71,7 +70,9 @@ async function draw() {
       drawSubtitle: false,
       drawCredits: false,
     });
-    const data = original ? s.xml! : notation(s, p.only);
+    const data = original
+      ? (s.pianoTrack == null ? s.xml! : withPiano(s))
+      : notation(s, p.only);
     await os.load(data);
     if (current !== generation) return;
     os.Zoom = p.zoom / 100;

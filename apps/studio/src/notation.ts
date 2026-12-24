@@ -128,3 +128,18 @@ export function notation(s: Score, only = -1) {
   }
   return xml + "</score-partwise>";
 }
+
+// Keep the original melody's lyrics, key and articulation when adding a piano staff.
+export function withPiano(score: Score) {
+  const parser = new DOMParser();
+  const original = parser.parseFromString(score.xml!, "application/xml");
+  const piano = parser.parseFromString(notation(score, score.pianoTrack), "application/xml");
+  const list = original.querySelector("part-list");
+  const description = piano.querySelector("score-part");
+  const part = piano.querySelector("score-partwise > part");
+  if (!list || !description || !part) return notation(score);
+  description.id = part.id = "ChoirPiano";
+  list.append(description);
+  original.documentElement.append(part);
+  return new XMLSerializer().serializeToString(original);
+}
