@@ -48,7 +48,8 @@ export function useEditor(
     let notes = [...lib.score!.notes];
     if (mode === "remove") {
       const n = notes[index.value];
-      if (n.pg != null) notes[index.value] = { ...n, m: 0, tie: false };
+      if (n.pg != null && n.x != null && n.y != null)
+        notes[index.value] = { ...n, m: 0, tie: false };
       else notes.splice(index.value, 1);
     } else if (index.value === -1 || mode === "add")
       notes.push({ ...draft.value!, pg: undefined, x: undefined, y: undefined });
