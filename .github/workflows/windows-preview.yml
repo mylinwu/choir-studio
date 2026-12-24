@@ -1,0 +1,30 @@
+name: Windows preview
+on:
+  push:
+    branches: [devin/preview-win-8b182ba]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-2022
+    timeout-minutes: 100
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8b182bad399d1e855a1102f4dadf0a6f899e4c48
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: ./scripts/build-win.ps1 -Bundles setup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChoirStudio-Windows-x64
+          path: release/**/Windows-x64/*-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
