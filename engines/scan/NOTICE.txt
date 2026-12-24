@@ -1,0 +1,8 @@
+Dolce OMR and model crates 0.9.1, MIT, copyright (c) 2026 lodebar2026.
+See Dolce-LICENSE.txt. https://github.com/lodebar2026/dolce
+
+The unmodified PP-OCRv4 detector, PP-OCRv6 small recognizer and dictionary
+in ocr/ are from PaddleOCR (Apache-2.0, see PaddleOCR-LICENSE.txt).
+https://github.com/PaddlePaddle/PaddleOCR
+Source of bundled files:
+https://github.com/lodebar2026/dolce/tree/3dc5771d314ffc389d562d6a6a919ab4d271b25e/public/redist/ocr

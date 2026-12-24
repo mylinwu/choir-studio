@@ -1,6 +1,13 @@
 import { reportError, writeLog } from "./logging";
 import { assess } from "./inference";
-import { photo, recognize, recognizeMobileImage } from "./recognition";
+import {
+  imagePng,
+  photo,
+  recognize,
+  recognizeMobileImage,
+  recognizeScan,
+  type ScanMode,
+} from "./recognition";
 import { defineStore } from "pinia";
 import { ref, shallowRef, computed, toRaw } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -109,6 +116,124 @@ export function job(
     });
   });
 }
+type Report = (text: string, value: number) => void;
+
+async function importScan(
+  data: Uint8Array,
+  ext: string,
+  name: string,
+  mode: ScanMode,
+  enhance: boolean,
+  force: boolean,
+  signal: AbortSignal,
+  report: Report,
+): Promise<Score> {
+  const multipage = ["pdf", "tif", "tiff"].includes(ext);
+  const hasFallback = platform.omr || (platform.imageOmr && !multipage);
+  if (!enhance && !(mode === "staff" && hasFallback)) {
+    try {
+      let pages: Uint8Array[];
+      let low = false;
+      if (multipage) {
+        pages = (
+          await job(
+            { type: "raster", bytes: data, ext, mobile: platform.mobile },
+            report,
+            signal,
+          )
+        ).pages;
+      } else {
+        report("正在读取谱面图片", 0.05);
+        const image = await imagePng(data);
+        pages = [image.png];
+        low = image.low;
+      }
+      const score = await recognizeScan(
+        pages,
+        mode,
+        name,
+        force,
+        signal,
+        report,
+      );
+      score.pages = pages.map((page) => "data:image/png;base64," + enc(page));
+      if (low) score.issues.push("图片分辨率偏低，建议用清晰原件重拍");
+      return score;
+    } catch (e) {
+      if (signal.aborted || mode !== "auto" || !hasFallback) throw e;
+      writeLog("warn", "Dolce 识谱回退", e);
+      report("正在尝试五线谱识别", 0.1);
+    }
+  }
+  if (platform.imageOmr) {
+    const { score, png } = await recognizeMobileImage(
+      data,
+      name,
+      signal,
+      report,
+    );
+    score.pages = ["data:image/png;base64," + enc(png)];
+    return score;
+  }
+  return desktopScan(data, ext, name, enhance, force, signal, report);
+}
+
+async function desktopScan(
+  data: Uint8Array,
+  ext: string,
+  name: string,
+  enhance: boolean,
+  force: boolean,
+  signal: AbortSignal,
+  report: Report,
+): Promise<Score> {
+  let s: Score;
+  let pages: string[] = [],
+    bytes: Uint8Array = data,
+    kind = ext,
+    low = false,
+    staves = 0;
+  if (!["pdf", "tif", "tiff"].includes(ext)) {
+    const result = await photo(data);
+    pages = result.pages;
+    staves = result.staffCount;
+    low = result.low;
+    if (result.angle !== 0 || ext !== "png") {
+      bytes = result.clean;
+      kind = "png";
+    }
+  } else {
+    try {
+      pages = (await job({ type: "preview", bytes: data, ext }, report, signal))
+        .pages;
+    } catch (e) {
+      if (signal.aborted) throw e;
+      writeLog("warn", "原稿预览失败", e);
+    }
+  }
+  try {
+    s = await recognize(bytes, kind, name, force, signal, report, enhance);
+  } catch (e) {
+    if (signal.aborted || bytes === data || ext === "webp") throw e;
+    writeLog("warn", "增强图像识谱重试", e);
+    report("增强图像未识别，正在重试原稿", 0.1);
+    s = await recognize(data, ext, name, force, signal, report, true);
+  }
+  if (s.recognizedSystems && staves > s.recognizedSystems)
+    s.blocked = [
+      "疑似漏识谱表（检测到 " +
+        staves +
+        " 行，识别到 " +
+        s.recognizedSystems +
+        " 行），请核对原稿或重新导入",
+    ];
+  s.pages = pages;
+  if (pages.length > 1 && s.recognizedPages !== pages.length)
+    s.blocked = ["识谱页面与原稿页数不符，请检查封面或缺页"];
+  if (low) s.issues.push("图片分辨率偏低，建议用清晰原件重拍");
+  return s;
+}
+
 export const useLibrary = defineStore("library", () => {
   const items = ref<Item[]>([]),
     folders = ref<string[]>([]),
@@ -230,10 +355,12 @@ export const useLibrary = defineStore("library", () => {
     }
   }
   const enhance = ref(false);
+  const scanMode = ref<ScanMode>("auto");
   async function importFile(file: File | string, folder = "", force = false) {
     const title =
       typeof file === "string" ? file.split(/[\\/]/).pop()! : file.name;
-    const image = /\.(jpe?g|png|bmp|webp|tiff?|heic|heif)$/i.test(title) ||
+    const image =
+      /\.(jpe?g|png|bmp|webp|tiff?|heic|heif)$/i.test(title) ||
       (typeof file !== "string" && file.type.startsWith("image/"));
     await run("读取 " + title, async (signal, report) => {
       if (
@@ -241,9 +368,7 @@ export const useLibrary = defineStore("library", () => {
         64 * 1024 * 1024
       )
         throw Error("文件超过 64 MB");
-      if (
-        !platform.omr && !platform.imageOmr && image
-      )
+      if (!platform.omr && !platform.imageOmr && image)
         throw Error(
           platform.mobile
             ? OMR_UNAVAILABLE_ON_MOBILE
@@ -260,99 +385,50 @@ export const useLibrary = defineStore("library", () => {
       let s: Score,
         base: Score | null = null;
       const name = title.replace(/\.[^.]+$/, "");
-      if (platform.imageOmr && image) {
-        const result = await recognizeMobileImage(data, name, signal, report);
-        s = result.score;
-        s.pages = ["data:image/png;base64," + enc(result.png)];
-        assess(s);
-      } else if (/\.choir$/i.test(title)) {
+      if (/\.choir$/i.test(title)) {
         ({ s, base } = unpack(data));
       } else {
         const ext = title.split(".").pop()!.toLowerCase();
-        if (
-          ext === "pdf" ||
-          ["jpg", "jpeg", "png", "bmp", "webp", "tiff", "tif"].includes(ext)
-        ) {
-          try {
-            if (ext !== "pdf" || (enhance.value && platform.omr))
-              throw Error("需要增强识谱");
-            s = (
-              await job(
+        if (ext === "pdf" || image) {
+          const mode = scanMode.value;
+          const enhanced = enhance.value && platform.omr && mode !== "jianpu";
+          const quick = ext === "pdf" && mode === "auto" && !enhanced;
+          let quickScore: Score | undefined;
+          if (quick) {
+            try {
+              const result = await job(
                 { type: "pdf", bytes: data, title: name },
                 report,
                 signal,
-              )
-            ).score;
-            check(s);
-          } catch (e) {
-            if (signal.aborted) return;
-            if (String(e) !== "Error: 需要增强识谱")
-              writeLog("warn", "快速识谱回退", e);
-            if (!platform.omr)
-              throw Error(
-                platform.mobile
-                  ? OMR_UNAVAILABLE_ON_MOBILE
-                  : "此文件需要本地增强识谱，请在完整桌面版导入或使用 MusicXML",
               );
-            let pages: string[] = [],
-              bytes: Uint8Array = data,
-              kind = ext,
-              low = false,
-              staves = 0;
-            if (!["pdf", "tif", "tiff"].includes(ext)) {
-              const result = await photo(data);
-              pages = result.pages;
-              staves = result.staffCount;
-              low = result.low;
-              if (result.angle !== 0 || ext !== "png") {
-                bytes = result.clean;
-                kind = "png";
-              }
-            } else {
-              try {
-                pages = (
-                  await job(
-                    { type: "preview", bytes: data, ext },
-                    report,
-                    signal,
-                  )
-                ).pages;
-              } catch (e) {
-                if (signal.aborted) return;
-                writeLog("warn", "原稿预览失败", e);
-              }
-            }
-            try {
-              s = await recognize(
-                bytes,
-                kind,
-                name,
-                force,
-                signal,
-                report,
-                enhance.value,
-              );
+              check(result.score);
+              quickScore = result.score;
             } catch (e) {
-              if (signal.aborted || bytes === data || ext === "webp") throw e;
-              writeLog("warn", "增强图像识谱重试", e);
-              report("增强图像未识别，正在重试原稿", 0.1);
-              s = await recognize(data, ext, name, force, signal, report, true);
+              if (signal.aborted) return;
+              writeLog("warn", "快速识谱回退", e);
             }
-            if (s.recognizedSystems && staves > s.recognizedSystems)
-              s.blocked = [
-                "疑似漏识谱表（检测到 " +
-                  staves +
-                  " 行，识别到 " +
-                  s.recognizedSystems +
-                  " 行），请核对原稿或重新导入",
-              ];
-            s.pages = pages;
-            if (pages.length > 1 && s.recognizedPages !== pages.length)
-              s.blocked = ["识谱页面与原稿页数不符，请检查封面或缺页"];
-            if (low) s.issues.push("图片分辨率偏低，建议用清晰原件重拍");
+          }
+          if (quickScore) s = quickScore;
+          else if (platform.omr || platform.imageOmr) {
+            s = await importScan(
+              data,
+              ext,
+              name,
+              mode,
+              enhanced,
+              force,
+              signal,
+              report,
+            );
+          } else {
+            throw Error(
+              platform.mobile
+                ? OMR_UNAVAILABLE_ON_MOBILE
+                : "此文件需要本地增强识谱，请在完整桌面版导入或使用 MusicXML",
+            );
           }
           if (ext === "pdf") s.original = enc(data);
-          else {
+          else if (!platform.mobile) {
             s.image = enc(data);
             s.imageExt = ext;
           }
@@ -423,6 +499,7 @@ export const useLibrary = defineStore("library", () => {
         .then(() => say("缓存已清理"))
         .catch((e) => fail(e, "清理识谱缓存")),
     enhance,
+    scanMode,
     items,
     folders,
     current,

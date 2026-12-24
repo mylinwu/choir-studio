@@ -38,7 +38,10 @@
   },
   "bundle": {
     "active": true,
-    "resources":{"../../../.artifacts/omr/Audiveris/":"Audiveris/"},
+    "resources": {
+      "../../../.artifacts/omr/Audiveris/": "Audiveris/",
+      "../../../engines/scan/*.txt": "scan-licenses/"
+    },
     "targets": "all",
     "windows": {
       "nsis": {

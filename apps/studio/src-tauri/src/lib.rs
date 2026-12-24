@@ -8,6 +8,7 @@ mod logging;
 #[cfg(target_os = "android")]
 mod mobile_homr;
 mod omr;
+mod scan;
 // Android has no linkable system SQLite, so the bundled copy from libsqlite3-sys provides the symbols.
 #[cfg(target_os = "android")]
 use libsqlite3_sys as _;
@@ -162,6 +163,8 @@ pub fn run() {
             mobile_homr::recognize_mobile_image,
             #[cfg(target_os = "android")]
             mobile_homr::cancel_mobile_recognition,
+            scan::scan_score,
+            scan::cancel_scan,
             omr::start_recognition,
             omr::cancel_recognition,
             omr::get_engine_status,

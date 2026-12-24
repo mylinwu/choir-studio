@@ -33,13 +33,13 @@
 | 环节 | 功能 |
 | --- | --- |
 | 导入 | MusicXML / MXL、MIDI、PDF、图片和 `.choir` 工程；优先使用 MusicXML / MXL |
-| 识谱 | 桌面版使用 Audiveris，支持扫描谱与照片、多图排序和旋转后合并。Android 使用 homr 离线识别单页五线谱照片 |
+| 识谱 | 桌面版和 Android 均可离线识别简谱、五线谱图片及扫描 PDF。桌面版还支持多图排序和旋转后合并 |
 | 校对 | 五线谱、原谱与音符视图；修改音高、时值和声部分配，支持撤销与重做 |
 | 跟练 | 独奏、静音、声部音量、突出声部、缺部练习、速度调整、A / B 循环与预备一小节 |
 | 导出 | 批量生成 MP3 练习包；四声部组合可生成 13 份，附加钢琴伴奏时可生成 27 份 |
 | 保存 | 通过 `.choir` 保存和传递工程，可选择是否包含原谱；支持导出 MIDI |
 | 诊断 | 设置中查看错误统计；桌面版可打开本地日志文件夹，方便反馈问题 |
-| 手机 | Android 版（调试包）提供手机界面：跟练、校对、导出单份音频、保存 `.choir`；不含照片与扫描件识谱 |
+| 手机 | Android 版（调试包）提供手机界面：跟练、校对、导出单份音频、保存 `.choir`、拍照识谱 |
 
 ![导出窗口：合唱、独立声部、突出声部和缺声部组合](docs/images/export.png)
 
@@ -61,9 +61,15 @@
 
 **平台状态：**Windows x64 已有构建与应用冒烟测试。macOS 提供 Apple Silicon / Intel 构建入口，最低系统版本配置为 macOS 13，尚未完成 Mac 实机构建、签名、公证和安装验证。交付平台以每个 Release 的实际附件为准。
 
-**Android：**可构建签名内测 APK。「导入」支持拍照和从相册选择一张五线谱，homr 在手机本地识别并打开练习页，可逐声部试听。扫描版 PDF 仍可在桌面识别后通过 `.choir` 工程导入手机。构建与限制见 [Android 开发与构建](docs/17-Android开发与构建.md)。
+**Android：**可构建签名内测 APK。「导入」可拍照、从相册选图或选择扫描 PDF。构建与限制见 [Android 开发与构建](docs/17-Android开发与构建.md)。
 
 **测试版说明：**当前安装包未签名，尚未完成全新设备安装与断网验收；请备份重要 `.choir` 工程。公开分发前的第三方授权事项见 [依赖与授权](docs/11-第三方依赖与授权.md)。
+
+## 图片与扫描 PDF 识谱
+
+在桌面版或 Android 的「导入」中选择「自动识别」。电子 PDF 优先读取谱面结构。遇到扫描 PDF 时，MuPDF 按页渲染灰度图，Dolce 将整份谱转换为 MusicXML，导入后可对照原谱逐声部试听。识别出错时，可手动指定「简谱」或「五线谱」重试。不同谱种请分开导入。
+
+Dolce 每次最多处理 Android 12 页、桌面 40 页。五线谱可在桌面选择 Audiveris，Android 单张五线谱图片可选择 homr。识别结果请核对调号、八度点、节奏和每页首末小节。
 
 ## 五分钟开始练习
 
@@ -159,7 +165,7 @@ prototypes/    历史原型与算法归档
 
 ## 第三方与授权
 
-感谢 [Audiveris](https://github.com/Audiveris/audiveris)、[MuPDF](https://mupdf.com/)、[OpenSheetMusicDisplay](https://github.com/opensheetmusicdisplay/opensheetmusicdisplay)、[Tauri](https://tauri.app/) 以及其他依赖项目。
+感谢 [Dolce](https://github.com/lodebar2026/dolce)、[PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)、[Audiveris](https://github.com/Audiveris/audiveris)、[MuPDF](https://mupdf.com/)、[OpenSheetMusicDisplay](https://github.com/opensheetmusicdisplay/opensheetmusicdisplay)、[Tauri](https://tauri.app/) 以及其他依赖项目。
 
 钢琴采样来自 **Salamander Grand Piano / Alexander Holm**，采用 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)，应用使用了经裁切、转换与调整的采样。分发导出音频时请保留相应署名。
 

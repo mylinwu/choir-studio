@@ -3,19 +3,19 @@ import { listen } from "@tauri-apps/api/event";
 import { musicxml } from "./formats";
 import { check } from "./core";
 
-export async function recognizeMobileImage(
-  data: Uint8Array,
-  title: string,
-  signal: AbortSignal,
-  report: (text: string, v: number) => void,
-) {
-  report("正在读取谱面图片", 0.05);
+export async function imagePng(data: Uint8Array) {
   const bitmap = await createImageBitmap(new Blob([data.slice().buffer]), {
     imageOrientation: "from-image",
-  }).catch(() => { throw Error("无法打开这张图片，请换用 JPG、PNG 或 WebP 图片"); });
+  }).catch(() => {
+    throw Error("无法打开这张图片，请换用 JPG、PNG 或 WebP 图片");
+  });
   const canvas = document.createElement("canvas");
   try {
-    const scale = Math.min(1, 3000 / Math.max(bitmap.width, bitmap.height), Math.sqrt(4_900_000 / (bitmap.width * bitmap.height)));
+    const scale = Math.min(
+      1,
+      3000 / Math.max(bitmap.width, bitmap.height),
+      Math.sqrt(4_900_000 / (bitmap.width * bitmap.height)),
+    );
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d", { alpha: false });
@@ -28,29 +28,60 @@ export async function recognizeMobileImage(
   }
   const low = Math.min(canvas.width, canvas.height) < 850;
   const encoded = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((blob) => blob ? resolve(blob) : reject(Error("无法处理谱面图片")), "image/png"),
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(Error("无法处理谱面图片"))),
+      "image/png",
+    ),
   );
   canvas.width = canvas.height = 0;
   const png = new Uint8Array(await encoded.arrayBuffer());
+  return { png, low };
+}
+
+export async function recognizeMobileImage(
+  data: Uint8Array,
+  title: string,
+  signal: AbortSignal,
+  report: (text: string, v: number) => void,
+) {
+  report("正在读取谱面图片", 0.05);
+  const { png, low } = await imagePng(data);
   const id = crypto.randomUUID();
-  const unlisten = await listen<{ id: string; stage: string }>("mobile-recognition", ({ payload }) => {
-    if (payload.id === id && !signal.aborted)
-      report(payload.stage, payload.stage === "正在识别音符和声部" ? 0.55 : 0.18);
-  });
-  const cancel = () => { void invoke("cancel_mobile_recognition", { id }).catch(() => {}); };
+  const unlisten = await listen<{ id: string; stage: string }>(
+    "mobile-recognition",
+    ({ payload }) => {
+      if (payload.id === id && !signal.aborted)
+        report(
+          payload.stage,
+          payload.stage === "正在识别音符和声部" ? 0.55 : 0.18,
+        );
+    },
+  );
+  const cancel = () => {
+    void invoke("cancel_mobile_recognition", { id }).catch(() => {});
+  };
   signal.addEventListener("abort", cancel);
   try {
     if (signal.aborted) throw Error("已取消");
-    const result = await invoke<{ xml: string; ms: number }>("recognize_mobile_image", png, {
-      headers: { "x-job": id },
-    });
+    const result = await invoke<{ xml: string; ms: number }>(
+      "recognize_mobile_image",
+      png,
+      {
+        headers: { "x-job": id },
+      },
+    );
     if (signal.aborted) throw Error("已取消");
     report("正在核对识谱结果", 0.92);
     let score;
     try {
       score = musicxml(new TextEncoder().encode(result.xml), title);
     } catch (e) {
-      throw Error("识谱结果无法试听：" + String(e).replace(/^Error: /, "") + "。请尝试重拍整页。", { cause: e });
+      throw Error(
+        "识谱结果无法试听：" +
+          String(e).replace(/^Error: /, "") +
+          "。请尝试重拍整页。",
+        { cause: e },
+      );
     }
     score.engine = "homr";
     score.recognitionMs = result.ms;
@@ -220,5 +251,88 @@ export async function recognize(
   } finally {
     stop();
     signal.removeEventListener("abort", cancel);
+  }
+}
+
+export type ScanMode = "auto" | "jianpu" | "staff";
+
+// dolce_omr::split_files expects a little-endian count, then length + bytes for each page.
+export function scanPacket(pages: Uint8Array[]) {
+  const size = pages.reduce((n, page) => n + 4 + page.length, 4);
+  if (size > 64 * 1024 * 1024) throw Error("扫描件过大，请分段导入");
+  const bytes = new Uint8Array(size);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, pages.length, true);
+  let offset = 4;
+  for (const page of pages) {
+    view.setUint32(offset, page.length, true);
+    bytes.set(page, offset + 4);
+    offset += 4 + page.length;
+  }
+  return bytes;
+}
+
+export async function recognizeScan(
+  pages: Uint8Array[],
+  mode: ScanMode,
+  title: string,
+  force: boolean,
+  signal: AbortSignal,
+  report: (text: string, v: number) => void,
+) {
+  const id = crypto.randomUUID();
+  const stop = await listen<{
+    id: string;
+    done: number;
+    total: number;
+    stage: string;
+  }>("scan-progress", ({ payload }) => {
+    if (payload.id !== id || signal.aborted) return;
+    const { done, total, stage } = payload;
+    const label =
+      stage === "page"
+        ? "正在检测五线谱"
+        : stage === "load"
+          ? "正在加载识谱模型"
+          : "正在识别音符和声部";
+    const fraction = done / Math.max(1, total);
+    const detecting = stage === "load" || stage === "page";
+    report(label, detecting ? 0.2 + 0.3 * fraction : 0.5 + 0.38 * fraction);
+  });
+  const cancel = () => {
+    void invoke("cancel_scan", { id }).catch(() => {});
+  };
+  signal.addEventListener("abort", cancel);
+  try {
+    if (signal.aborted) throw Error("已取消");
+    report("正在本机识谱", 0.2);
+    const result = await invoke<{
+      xml: string;
+      numbered: boolean;
+      missingPages: number[];
+      defaultMeter: boolean;
+    }>("scan_score", scanPacket(pages), {
+      headers: { "x-job": id, "x-mode": mode },
+    });
+    if (signal.aborted) throw Error("已取消");
+    report("正在核对识谱结果", 0.92);
+    const score = musicxml(new TextEncoder().encode(result.xml), title, force);
+    check(score);
+    score.title = title;
+    score.engine = "Dolce";
+    const kind = result.numbered ? "简谱" : "五线谱";
+    score.issues.push(
+      `${kind}识别结果请对照原谱核对每页首末小节、调号、节奏和声部`,
+    );
+    if (result.defaultMeter) score.issues.push("未读到简谱拍号，请核对拍号");
+    score.recognizedPages = pages.length - result.missingPages.length;
+    if (result.missingPages.length)
+      score.blocked = [
+        `第 ${result.missingPages.join("、")} 页未找到${kind}，请核对原谱或分段导入`,
+      ];
+    return score;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    stop();
   }
 }

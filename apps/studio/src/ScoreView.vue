@@ -23,7 +23,7 @@ const host = ref<HTMLElement>();
 const staff = computed(
   () =>
     p.mode === "五线谱" ||
-    (p.review && (!p.score.pages.length || p.score.engine === "Audiveris" || p.score.engine === "homr")),
+    (p.review && (!p.score.pages.length || ["Audiveris", "Dolce", "homr"].includes(p.score.engine || ""))),
 );
 const sheet = computed(() => (p.mode === "音符视图" ? [] : p.score.pages)),
   notes = computed(() => p.score.notes.filter((n) => n.pg === page.value)),

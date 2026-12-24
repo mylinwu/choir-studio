@@ -48,8 +48,8 @@ adb shell am start -n studio.choir.app/.MainActivity
 | 项目 | 桌面版 | Android 版 |
 | --- | --- | --- |
 | 应用标识 | `studio.choir.desktop` | `studio.choir.app`（`tauri.android.conf.json`） |
-| 识谱引擎 | Audiveris | homr，模型打入 APK，安装后可离线使用 |
-| 导入 | MusicXML、MXL、MIDI、电子版 PDF、图片、`.choir` | MusicXML、MXL、MIDI、电子版 PDF、单页五线谱图片、`.choir` |
+| 识谱引擎 | Dolce、Audiveris | Dolce、homr，模型打入 APK，安装后可离线使用 |
+| 导入 | MusicXML、MXL、MIDI、电子及扫描 PDF、图片、`.choir` | MusicXML、MXL、MIDI、电子及扫描 PDF、简谱及五线谱图片、`.choir` |
 | 导出 | 批量 ZIP 与单文件 | 每次一份 MP3 或 WAV，不做批量 |
 | 保存 | 系统对话框 | 系统「另存为」对话框 |
 | 日志 | 可打开日志文件夹 | 照常记录，不能打开文件夹 |
@@ -57,11 +57,11 @@ adb shell am start -n studio.choir.app/.MainActivity
 
 ## 手机端拍照识谱
 
-1. 在曲库点「导入」，选「拍照识谱」或「从相册选图」。使用一张完整的印刷五线谱，镜头尽量正对纸面。
+1. 在曲库点「导入」，选「拍照识谱」或「从相册选图」。使用一张完整的印刷简谱或五线谱，镜头尽量正对纸面。
 2. 识别成功后自动打开练习页。点击一个声部按钮可独奏，点「原谱」能看拍下的谱面，点「校对」可以核对识出的音符。
 3. 双谱表各有两个明确的 MusicXML 声部时，按谱表顺序和声部编号映射为 SATB，保留同音、交叉和独立时值。四声部命名可继续在应用中调整。
 
-Android 包含五个固定版本的模型，由 `src-tauri/src/mobile_homr.rs` 在后台调用 Partsong 的原生 homr 移植，转换出 MusicXML 后交给现有导入器。若导入扫描版 PDF，请在电脑端识谱、校对，再保存 `.choir` 传到手机。手写谱、简谱和多张图片的自动拼接不属于这版拍照识谱范围。[调研与样本对照](18-手机端图片识谱调研.md) · [引擎与权重署名](../engines/homr/NOTICE.txt)
+Android 的「五线谱」照片模式包含五个固定版本的 homr 模型，由 `src-tauri/src/mobile_homr.rs` 在后台调用 Partsong 的原生 homr 移植，转换出 MusicXML 后交给现有导入器。扫描 PDF 和简谱使用 Dolce 与内嵌的 PP-OCR 模型，按页渲染后整份识别。扫描 PDF 每次最多 12 页。[调研与样本对照](18-手机端图片识谱调研.md) · [引擎与权重署名](../engines/homr/NOTICE.txt)
 
 ## 代码位置
 
