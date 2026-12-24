@@ -60,6 +60,7 @@ const { toggleBacking, switchStyle, canUndoStyle, back } = need(editorKey);
         </div>
         <PianoStyles
           v-if="s.pianoTrack === i"
+          v-model:reverb="config.pianoReverb"
           :current="s.pianoStyle"
           :revised="s.revised"
           :can-undo="canUndoStyle"

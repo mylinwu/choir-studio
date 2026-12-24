@@ -38,22 +38,61 @@ function palette(score: Score, final: number) {
 
 type PhraseBar = { start: number; end: number; weights: number[] };
 
-function soundingBars(score: Score, melody: Note[]) {
+type Chord = ReturnType<typeof palette>[number];
+
+function match(chord: Chord, weights: number[]) {
+  return chord.tones.reduce((sum, pitch) => sum + weights[pitch], 0);
+}
+
+function soundingBars(score: Score, melody: Note[], chords: Chord[]) {
   const bars: PhraseBar[] = [];
   let first = 0;
+  let meterIndex = 0;
+  const meters = score.meters ?? [];
   for (let i = 1; i < score.bars.length; i++) {
     const start = score.bars[i - 1],
       end = score.bars[i];
     while (first < melody.length && melody[first].t + melody[first].d <= start)
       first++;
-    const weights = Array<number>(12).fill(0);
-    for (let j = first; j < melody.length && melody[j].t < end; j++) {
-      const n = melody[j];
-      const duration = Math.min(end, n.t + n.d) - Math.max(start, n.t);
-      weights[n.m % 12] +=
-        (duration * (n.t <= start ? 1.5 : 1)) / (end - start);
+    function segment(left: number, right: number): PhraseBar {
+      const weights = Array<number>(12).fill(0);
+      for (let j = first; j < melody.length && melody[j].t < right; j++) {
+        const n = melody[j];
+        const duration = Math.min(right, n.t + n.d) - Math.max(left, n.t);
+        if (duration > 0)
+          weights[n.m % 12] +=
+            (duration * (n.t <= left ? 1.5 : 1)) / (right - left);
+      }
+      return { start: left, end: right, weights };
     }
-    if (weights.some(Boolean)) bars.push({ start, end, weights });
+    const bar = segment(start, end);
+    if (!bar.weights.some(Boolean)) continue;
+    // Split only on a secondary strong beat when one chord would miss
+    // substantial melody tones. Keep the final sounding bar for the cadence.
+
+    while (meters[meterIndex + 1]?.t <= bar.start) meterIndex++;
+    const [beats, unit] = (meters[meterIndex]?.value || score.meter)
+      .split("/")
+      .map(Number);
+    const middle = (bar.start + bar.end) / 2;
+    if (
+      end <= melody.at(-1)!.t &&
+      [2, 4, 6, 12].includes(beats) &&
+      bar.end - bar.start === (beats * 4 * Q) / unit
+    ) {
+      const left = segment(bar.start, middle);
+      const right = segment(middle, bar.end);
+      const coverage = (part: PhraseBar) =>
+        Math.max(...chords.map((c) => match(c, part.weights)));
+      const shared = Math.max(
+        ...chords.map((c) => match(c, left.weights) + match(c, right.weights)),
+      );
+      if (coverage(left) + coverage(right) - shared > 0.55) {
+        bars.push(left, right);
+        continue;
+      }
+    }
+    bars.push(bar);
   }
   return bars;
 }
@@ -76,7 +115,7 @@ export function arrangePiano(score: Score, style: PianoStyle) {
   )
     return;
   const chords = palette(score, melody.at(-1)!.m % 12);
-  const bars = soundingBars(score, melody);
+  const bars = soundingBars(score, melody, chords);
   const notes: Note[] = [];
   let previous = -1;
   let meterIndex = 0;
@@ -84,12 +123,34 @@ export function arrangePiano(score: Score, style: PianoStyle) {
   for (const [i, bar] of bars.entries()) {
     const last = i === bars.length - 1;
     const prior = bars[i - 1]?.end === bar.start ? previous : -1;
-    function fit(chord: (typeof chords)[number]) {
-      const { degree, tones } = chord;
-      const match = tones.reduce((sum, pitch) => sum + bar.weights[pitch], 0);
-      const cadence = degree === 0 && last ? 0.5 : 0;
+    const next = bars[i + 1];
+    const nextFits =
+      next?.start === bar.end
+        ? chords.map(
+            (c) =>
+              match(c, next.weights) +
+              (i === bars.length - 2 && !c.degree ? 0.5 : 0),
+          )
+        : [];
+    function fit(chord: Chord) {
+      const { degree } = chord;
+
+      const cadence = degree === 0 ? (last ? 0.5 : i === 0 ? 0.12 : 0) : 0;
       const transition = prior >= 0 ? progression(prior, degree) : 0;
-      return match + cadence + transition + (degree === 0 ? 0.06 : 0);
+      const lead = nextFits.length
+        ? Math.max(
+            ...nextFits.map(
+              (value, j) => value + progression(degree, chords[j].degree),
+            ),
+          )
+        : 0;
+      return (
+        match(chord, bar.weights) +
+        0.45 * lead +
+        cadence +
+        transition +
+        (degree === 0 ? 0.06 : 0)
+      );
     }
     const chord = chords.reduce((best, c) => (fit(c) > fit(best) ? c : best));
     previous = chord.degree;
@@ -116,18 +177,55 @@ export function arrangePiano(score: Score, style: PianoStyle) {
       block[0],
       block[1],
     ];
+    const fifth = bass + ((chord.tones[2] - chord.tones[0] + 12) % 12);
+    const tenth = bass + 12 + ((chord.tones[1] - chord.tones[0] + 12) % 12);
+    const patterns = {
+      arpeggio: broken,
+      alberti: [bass, block[0], block[1], block[0]],
+      wide: [
+        bass,
+        fifth,
+        tenth,
+        fifth + 12,
+        bass + 12,
+        tenth,
+        fifth,
+        bass + 12,
+      ],
+      triplet: [bass, block[1], block[0], lowFifth, block[2], block[1]],
+      wave: [
+        bass,
+        block[2],
+        block[1],
+        block[0],
+        block[2] + 12,
+        block[0],
+        block[1],
+        block[2],
+      ],
+    };
     const seventh = [48 + chord.seventh, ...block].sort((a, b) => b - a);
     function play(t: number, duration: number, pitches: number[]) {
       const d = Math.min(duration, bar.end - t);
       for (const m of pitches)
-        notes.push({ t, d, m, v: 1, g: m < 48 ? 0.8 : 0.6 });
+        notes.push({
+          t,
+          d,
+          m,
+          v: 1,
+          g:
+            (m < 48 ? 0.8 : 0.6) *
+            (t === bar.start ? 1.08 : (t - bar.start) % pulse ? 0.82 : 1),
+        });
     }
     if (style === "ballad" || closing) {
       play(bar.start, length, [...block, bass]);
-    } else if (style === "arpeggio") {
-      for (let step = 0; step * subdivision < length; step++) {
-        play(bar.start + step * subdivision, subdivision, [
-          broken[step % broken.length],
+    } else if (style !== "classic" && style !== "jazz") {
+      const pattern = patterns[style] ?? broken;
+      const interval = style === "triplet" ? pulse / 3 : subdivision;
+      for (let step = 0; step * interval < length; step++) {
+        play(bar.start + step * interval, interval, [
+          pattern[step % pattern.length],
         ]);
         if (notes.length + original.length > 200000) return;
       }

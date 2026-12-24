@@ -16,6 +16,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     shift: 0,
     tone: "柔和钢琴",
     expression: true,
+    pianoReverb: 30,
     count: false,
     click: false,
   });
@@ -86,6 +87,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
         "practice-" + key,
         JSON.stringify({
           speed: config.speed,
+          pianoReverb: config.pianoReverb,
           shift: config.shift,
           vol: vol.value,
           mute: mute.value,
@@ -101,6 +103,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       remember(old);
       invalidate();
       config.speed = 100;
+      config.pianoReverb = 30;
       config.shift = 0;
       loop.value = false;
       solo.value = -1;
@@ -126,6 +129,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
         }
         if (saved && saved.vol?.length === vol.value.length) {
           config.speed = saved.speed;
+          config.pianoReverb = saved.pianoReverb ?? 30;
           config.shift = saved.shift;
           vol.value = saved.vol;
           mute.value = saved.mute;
@@ -153,7 +157,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     },
   );
   watch(config, () => {
-    const resume = playing.value;
+    const resume = playing.value || loading.value;
     invalidate();
     if (resume) play();
   });

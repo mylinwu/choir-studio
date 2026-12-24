@@ -4,10 +4,43 @@ export type Settings = {
   shift: number;
   tone: string;
   expression: boolean;
+  pianoReverb?: number;
   count: boolean;
   click: boolean;
 };
 export const R = 44100;
+// Parallel damped reflections followed by two all-pass diffusers. Work in
+// place so playback and offline export share the same short delay buffers.
+function pianoRoom(samples: Float32Array, amount: number) {
+  if (!amount) return;
+  const mix = Math.min(100, Math.max(0, amount)) / 100;
+  const delays = [1117, 1277, 1429, 1559, 1613, 1789].map(
+    (size) => new Float32Array(size),
+  );
+  const damped = new Float32Array(delays.length);
+  const diffusers = [557, 397].map((size) => new Float32Array(size));
+  for (let i = 0; i < samples.length; i++) {
+    const dry = samples[i];
+    let wet = 0;
+    for (let j = 0; j < delays.length; j++) {
+      const line = delays[j];
+      const pos = i % line.length;
+      damped[j] += 0.56 * (line[pos] - damped[j]);
+      line[pos] = dry + 0.79 * damped[j];
+      wet += damped[j];
+    }
+    wet /= delays.length;
+    for (const line of diffusers) {
+      const pos = i % line.length;
+      const out = line[pos] - 0.5 * wet;
+      line[pos] = wet + 0.5 * out;
+      wet = out;
+    }
+    const fade = Math.min(1, (samples.length - i) / (0.1 * R));
+    samples[i] = dry + wet * mix * fade;
+  }
+}
+
 export function audio(s: Score, opt: Settings, bank: Int16Array) {
   const clock = timeline(s, opt.speed);
   const pad = opt.count ? clock.sec(s.bars[1]) : 0;
@@ -72,6 +105,8 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
     for (let i = 0; i < buf.length && start + i < size; i++)
       dst[start + i] += buf[i] * gain;
   }
+  if (s.pianoTrack != null && tracks[s.pianoTrack])
+    pianoRoom(tracks[s.pianoTrack], opt.pianoReverb ?? 30);
   let click: Float32Array | undefined;
   if (opt.count || opt.click) {
     click = new Float32Array(size);

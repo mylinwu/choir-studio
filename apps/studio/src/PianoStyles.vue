@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PianoStyle } from "./core";
 
+const reverb = defineModel<number>("reverb", { required: true });
 defineProps<{
   current?: PianoStyle;
   canUndo: boolean;
@@ -12,6 +13,10 @@ defineEmits<{ select: [style: PianoStyle]; undo: []; play: [] }>();
 const styles = [
   { id: "classic", name: "经典柱式", detail: "低音与和弦交替" },
   { id: "arpeggio", name: "流动分解", detail: "逐音展开和弦" },
+  { id: "alberti", name: "阿尔贝蒂", detail: "低 · 高 · 中 · 高" },
+  { id: "wide", name: "宽距琶音", detail: "五度向上跨八度" },
+  { id: "triplet", name: "三连分解", detail: "每拍三个音" },
+  { id: "wave", name: "往返分解", detail: "逐级上行再回落" },
   { id: "ballad", name: "抒情长音", detail: "整小节延音" },
   { id: "jazz", name: "爵士切分", detail: "反拍七和弦" },
 ] as const;
@@ -26,6 +31,15 @@ const styles = [
       </button>
       <button v-if="canUndo" @click="$emit('undo')">撤销切换</button>
     </div>
+    <label class="room">
+      钢琴混响
+      <select v-model.number="reverb">
+        <option :value="0">关闭</option>
+        <option :value="15">轻微</option>
+        <option :value="30">自然</option>
+        <option :value="55">浓郁</option>
+      </select>
+    </label>
     <span v-if="revised" class="revision-hint"
       >点当前风格可重新配和弦。重配会替换伴奏，可在离开曲目前撤销。</span
     >
@@ -47,6 +61,17 @@ const styles = [
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   margin: 8px 0;
+}
+.room {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.room select {
+  min-height: 34px;
+  min-width: 45%;
 }
 .revision-hint {
   grid-column: 1 / -1;

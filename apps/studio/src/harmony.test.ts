@@ -110,11 +110,20 @@ it("旧版 Dolce 简谱工程及原始校对版本只补一次伴奏", () => {
   expect(unpack(pack(s, base)).s.notes).toEqual(s.notes);
 });
 
-it("四种风格只替换伴奏，切换后支持工程回读，整小节休止不发音", () => {
+it("八种风格只替换伴奏，切换后支持工程回读，整小节休止不发音", () => {
   const score = melody([60, 0, 67, 72]);
   const original = structuredClone(score.notes);
   addPiano(score);
-  for (const style of ["classic", "arpeggio", "ballad", "jazz"] as const) {
+  for (const style of [
+    "classic",
+    "arpeggio",
+    "alberti",
+    "wide",
+    "triplet",
+    "wave",
+    "ballad",
+    "jazz",
+  ] as const) {
     const notes = arrangePiano(score, style)!;
     const next = { ...score, notes, pianoStyle: style };
     check(next);
@@ -129,6 +138,7 @@ it("四种风格只替换伴奏，切换后支持工程回读，整小节休止�
       expect(first.map((n) => n.t / Q)).toEqual([
         0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5,
       ]);
+    if (style === "triplet") expect(first).toHaveLength(12);
     if (style === "jazz")
       expect(first.filter((n) => n.t === Q / 2).map((n) => n.m)).toEqual([
         59, 55, 52, 48,
@@ -142,18 +152,23 @@ it("加入伴奏分谱保留调号和歌词，两个分谱 ID 各自对应", () 
   s.xml =
     '<score-partwise><part-list><score-part id="P1"/></part-list><part id="P1"><measure><attributes><key><fifths>2</fifths></key></attributes><note><lyric><text>春</text></lyric></note></measure></part></score-partwise>';
   addPiano(s);
-  const lib = { score: s, edit(next: Score) { this.score = next; } };
+  const lib = {
+    score: s,
+    edit(next: Score) {
+      this.score = next;
+    },
+  };
   const editor = useEditor(
     lib as Parameters<typeof useEditor>[0],
     {} as Parameters<typeof useEditor>[1],
   );
-  editor.change(s.notes.map(n => n.v ? n : { ...n, m: 65 }));
+  editor.change(s.notes.map((n) => (n.v ? n : { ...n, m: 65 })));
   editor.setMeter("2/2");
   editor.back();
   expect(lib.score.revised).toBeFalsy();
   expect(lib.score.meter).toBe("2/2");
   editor.switchStyle("classic");
-  expect(lib.score.notes.find(n => n.v === 1)?.d).toBe(2 * Q);
+  expect(lib.score.notes.find((n) => n.v === 1)?.d).toBe(2 * Q);
   expect(editor.canUndoStyle.value).toBe(true);
   const combined = withPiano(lib.score);
   expect(combined.startsWith("<?xml")).toBe(true);
@@ -167,4 +182,15 @@ it("加入伴奏分谱保留调号和歌词，两个分谱 ID 各自对应", () 
       "P1",
       "ChoirPiano",
     ]);
+});
+
+it("半小节从主和弦转到属和弦，再回到主和弦", () => {
+  const score = melody([60, 72]);
+  score.notes[0].d = 2 * Q;
+  score.notes.splice(1, 0, { ...score.notes[0], t: 2 * Q, m: 71 });
+  addPiano(score);
+  const notes = arrangePiano(score, "ballad")!;
+  expect(notes.filter((n) => n.v && n.m < 48).map((n) => n.m)).toEqual([
+    36, 43, 36,
+  ]);
 });

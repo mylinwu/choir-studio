@@ -920,6 +920,7 @@ async function share(t: string) {
                 </div>
                 <PianoStyles
                   v-if="s.pianoTrack === i"
+                  v-model:reverb="config.pianoReverb"
                   :current="s.pianoStyle"
                   :revised="s.revised"
                   :can-undo="canUndoStyle"
