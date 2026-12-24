@@ -105,17 +105,17 @@ watch(
       return;
     }
     if (!p.follow) return;
+    if (!sheet.value.length) {
+      page.value = Math.floor((at.value - 1) / 8);
+      return;
+    }
     const n = p.score.notes.find(
       (n) =>
         n.t >= p.score.bars[at.value - 1] &&
         n.t < p.score.bars[at.value] &&
         n.pg != null,
     );
-    page.value =
-      n?.pg ??
-      (sheet.value.length
-        ? Math.min(page.value, count.value - 1)
-        : Math.floor((at.value - 1) / 8));
+    page.value = n?.pg ?? Math.min(page.value, count.value - 1);
     await nextTick();
     if (n?.y != null && host.value) {
       const ny = turnPoint(n.x ?? 0.5, n.y, rot.value).y;
