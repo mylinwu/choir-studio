@@ -1,0 +1,39 @@
+name: Build macOS release assets
+on:
+  push:
+    branches: [devin/release-macos-028]
+permissions:
+  contents: read
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 06119676f6ecf769c622baf6f2be1a6a2fabb6fb
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build DMG
+        run: python scripts/release.py --platform macos --version 0.2.8 --mac-arches ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChoirStudio-macOS-${{ matrix.arch }}
+          path: release/0.2.8/*/macOS-${{ matrix.arch }}/*.dmg
+          if-no-files-found: error
+          compression-level: 0
