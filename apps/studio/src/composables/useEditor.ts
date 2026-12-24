@@ -53,7 +53,6 @@ export function useEditor(
     const score = lib.score;
     if (score?.pianoTrack !== 1) return;
     const sameStyle = (score.pianoStyle ?? "classic") === style;
-    if (sameStyle && !score.revised) return;
     const notes = arrangePiano(score, style);
     if (!notes)
       return lib.say("无法配伴奏，请检查旋律是否有重叠音、空声部或曲谱过长");

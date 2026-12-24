@@ -152,6 +152,9 @@ it("加入伴奏分谱保留调号和歌词，两个分谱 ID 各自对应", () 
   editor.back();
   expect(lib.score.revised).toBeFalsy();
   expect(lib.score.meter).toBe("2/2");
+  editor.switchStyle("classic");
+  expect(lib.score.notes.find(n => n.v === 1)?.d).toBe(2 * Q);
+  expect(editor.canUndoStyle.value).toBe(true);
   const combined = withPiano(lib.score);
   expect(combined.startsWith("<?xml")).toBe(true);
   const xml = new DOMParser().parseFromString(combined, "application/xml");
