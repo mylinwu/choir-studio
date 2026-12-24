@@ -157,6 +157,9 @@ export function useEditor(
     go(a.start);
   }
   function setMeter(meter: string) {
+    // Meter edits survive note undo/redo. Earlier revisions must also render
+    // the corrected meter instead of falling back to the original XML.
+    for (const revision of [...undo.value, ...redo.value]) revision.revised = true;
     const score = lib.score!;
     lib.edit({
       ...score,
