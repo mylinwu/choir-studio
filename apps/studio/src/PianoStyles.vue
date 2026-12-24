@@ -27,7 +27,7 @@ const styles = [
       <button v-if="canUndo" @click="$emit('undo')">撤销切换</button>
     </div>
     <span v-if="revised" class="revision-hint"
-      >切换会重新生成伴奏，可在离开曲目前撤销。</span
+      >点当前风格可重新配和弦。重配会替换伴奏，可在离开曲目前撤销。</span
     >
     <button
       v-for="style in styles"

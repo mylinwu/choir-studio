@@ -12,15 +12,20 @@ export function useEditor(
 ) {
   const { current: measure, solo, seek, go } = player;
   type Revision = Pick<Score, "notes" | "pianoStyle" | "revised">;
-  const snapshot = ({ notes, pianoStyle, revised }: Score): Revision => ({
+  type HistoryEntry = Revision & { arrangement: boolean };
+  const snapshot = (
+    { notes, pianoStyle, revised }: Score,
+    arrangement: boolean,
+  ): HistoryEntry => ({
+    arrangement,
     notes,
     pianoStyle,
     revised,
   });
   const index = ref(-1),
     draft = ref<Note>(),
-    undo = shallowRef<Revision[]>([]),
-    redo = shallowRef<Revision[]>([]);
+    undo = shallowRef<HistoryEntry[]>([]),
+    redo = shallowRef<HistoryEntry[]>([]);
   watch(
     () => lib.current,
     () => {
@@ -29,13 +34,7 @@ export function useEditor(
       draft.value = undefined;
     },
   );
-  const canUndoStyle = computed(() => {
-    const last = undo.value.at(-1);
-    return (
-      !!last &&
-      (last.pianoStyle ?? "classic") !== (lib.score?.pianoStyle ?? "classic")
-    );
-  });
+  const canUndoStyle = computed(() => !!undo.value.at(-1)?.arrangement);
   const bars = computed(() => (lib.score?.bars.length || 1) - 1);
   function editAt(n: Note) {
     index.value = lib.score!.notes.indexOf(n);
@@ -51,14 +50,32 @@ export function useEditor(
   }
   function switchStyle(style: PianoStyle) {
     const score = lib.score;
-    if (score?.pianoTrack !== 1 || (score.pianoStyle ?? "classic") === style)
-      return;
+    if (score?.pianoTrack !== 1) return;
+    const sameStyle = (score.pianoStyle ?? "classic") === style;
+    if (sameStyle && !score.revised) return;
     const notes = arrangePiano(score, style);
     if (!notes)
       return lib.say("无法配伴奏，请检查旋律是否有重叠音、空声部或曲谱过长");
-    commit({ notes, pianoStyle: style, revised: score.revised });
+    if (
+      sameStyle &&
+      notes.length === score.notes.length &&
+      notes.every((note, i) => {
+        const old = score.notes[i];
+        return (
+          note === old ||
+          (note.v === old.v &&
+            note.t === old.t &&
+            note.d === old.d &&
+            note.m === old.m &&
+            note.g === old.g &&
+            !old.tie)
+        );
+      })
+    )
+      return lib.say("伴奏已匹配当前旋律");
+    commit({ notes, pianoStyle: style, revised: score.revised }, true);
   }
-  function commit(revision: Revision) {
+  function commit(revision: Revision, arrangement = false) {
     const next = { ...lib.score!, ...revision };
     try {
       check(next);
@@ -66,7 +83,7 @@ export function useEditor(
       lib.fail(e, "修改音符校验");
       return;
     }
-    undo.value = [...undo.value.slice(-39), snapshot(lib.score!)];
+    undo.value = [...undo.value.slice(-39), snapshot(lib.score!, arrangement)];
     redo.value = [];
     lib.edit(next);
     draft.value = undefined;
@@ -74,10 +91,11 @@ export function useEditor(
   function back(isRedo = false) {
     const a = isRedo ? redo : undo,
       b = isRedo ? undo : redo;
-    const revision = a.value.at(-1);
-    if (!revision) return;
+    const entry = a.value.at(-1);
+    if (!entry) return;
+    const { arrangement, ...revision } = entry;
     a.value = a.value.slice(0, -1);
-    b.value = [...b.value, snapshot(lib.score!)];
+    b.value = [...b.value, snapshot(lib.score!, arrangement)];
     lib.edit({ ...lib.score!, ...revision });
     draft.value = undefined;
   }
@@ -159,7 +177,8 @@ export function useEditor(
   function setMeter(meter: string) {
     // Meter edits survive note undo/redo. Earlier revisions must also render
     // the corrected meter instead of falling back to the original XML.
-    for (const revision of [...undo.value, ...redo.value]) revision.revised = true;
+    for (const revision of [...undo.value, ...redo.value])
+      revision.revised = true;
     const score = lib.score!;
     lib.edit({
       ...score,

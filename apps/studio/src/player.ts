@@ -141,7 +141,8 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     ([score, id], [previous, previousId]) => {
       const resume =
         id === previousId &&
-        score?.pianoStyle !== previous?.pianoStyle &&
+        score?.pianoTrack != null &&
+        score.notes !== previous?.notes &&
         (playing.value || loading.value);
       invalidate();
       if (resume) void play();
