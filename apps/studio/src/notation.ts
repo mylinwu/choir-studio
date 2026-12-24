@@ -141,5 +141,7 @@ export function withPiano(score: Score) {
   description.id = part.id = "ChoirPiano";
   list.append(description);
   original.documentElement.append(part);
-  return new XMLSerializer().serializeToString(original);
+  // OSMD only treats strings starting with an XML declaration as score data.
+  return '<?xml version="1.0" encoding="UTF-8"?>' +
+    new XMLSerializer().serializeToString(original.documentElement);
 }
