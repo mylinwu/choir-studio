@@ -1,4 +1,4 @@
-import { Q, type Note, type Score } from "./core";
+import { Q, type Note, type Score, type PianoStyle } from "./core";
 
 export const signatureKeys = [
   "C♭",
@@ -31,7 +31,8 @@ function palette(score: Score, final: number) {
       (offset) => (tonic + scale[(degree + offset) % 7]) % 12,
     );
     if (minor && degree === 4) tones[1] = (tonic + 11) % 12;
-    return { degree, tones };
+    const seventh = (tonic + scale[(degree + 6) % 7]) % 12;
+    return { degree, tones, seventh };
   });
 }
 
@@ -66,9 +67,9 @@ function progression(from: number, to: number) {
   return 0;
 }
 
-export function addPiano(score: Score) {
-  if (score.voices.length !== 1 || score.accompaniment?.length) return;
-  const melody = score.notes.filter((n) => n.m).sort((a, b) => a.t - b.t);
+export function arrangePiano(score: Score, style: PianoStyle) {
+  const original = score.notes.filter((n) => n.v !== score.pianoTrack);
+  const melody = original.filter((n) => n.m).sort((a, b) => a.t - b.t);
   if (
     !melody.length ||
     melody.some((n, i) => i && melody[i - 1].t + melody[i - 1].d > n.t)
@@ -101,26 +102,63 @@ export function addPiano(score: Score) {
       .map(Number);
     const compound = unit === 8 && beats >= 6 && beats % 3 === 0;
     const pulse = ((4 * Q) / unit) * (compound ? 3 : 1);
-    const sustain = last || bar.end - bar.start <= pulse;
-    for (let t = bar.start; t < bar.end; t += pulse) {
-      const beat = (t - bar.start) / pulse;
-      const pitches = sustain
-        ? [...block, bass]
-        : beat === 0
-          ? [bass]
-          : beats === 4 && beat === 2
-            ? [35 + ((chord.tones[2] + 1) % 12)]
-            : block;
-      const d = sustain ? bar.end - t : Math.min(pulse, bar.end - t);
+    const length = bar.end - bar.start;
+    const closing = last && bars.length > 1;
+    const subdivision = compound ? pulse / 3 : pulse / 2;
+    const lowFifth = 35 + ((chord.tones[2] + 1) % 12);
+    const broken = [
+      bass,
+      block[2],
+      block[1],
+      block[0],
+      lowFifth,
+      block[2],
+      block[0],
+      block[1],
+    ];
+    const seventh = [48 + chord.seventh, ...block].sort((a, b) => b - a);
+    function play(t: number, duration: number, pitches: number[]) {
+      const d = Math.min(duration, bar.end - t);
       for (const m of pitches)
-        notes.push({ t, d, m, v: 1, g: m === bass ? 0.8 : 0.6 });
-      if (notes.length + score.notes.length > 200000) return;
-      if (sustain) break;
+        notes.push({ t, d, m, v: 1, g: m < 48 ? 0.8 : 0.6 });
     }
+    if (style === "ballad" || closing) {
+      play(bar.start, length, [...block, bass]);
+    } else if (style === "arpeggio") {
+      for (let step = 0; step * subdivision < length; step++) {
+        play(bar.start + step * subdivision, subdivision, [
+          broken[step % broken.length],
+        ]);
+        if (notes.length + original.length > 200000) return;
+      }
+    } else {
+      for (let beat = 0; beat * pulse < length; beat++) {
+        const t = bar.start + beat * pulse;
+        const low = beat % 2 ? lowFifth : bass;
+        if (style === "jazz") {
+          // A short bass attack followed by an offbeat seventh chord.
+          const offbeat = pulse - subdivision;
+          play(t, offbeat, [low]);
+          if (t + offbeat < bar.end) play(t + offbeat, subdivision, seventh);
+        } else if (length <= pulse) play(t, length, [...block, bass]);
+        else if (beat === 0) play(t, pulse, [bass]);
+        else if (beats === 4 && beat === 2) play(t, pulse, [lowFifth]);
+        else play(t, pulse, block);
+        if (notes.length + original.length > 200000) return;
+      }
+    }
+    if (notes.length + original.length > 200000) return;
   }
-  if (!notes.length) return;
+  if (notes.length) return original.concat(notes);
+}
+
+export function addPiano(score: Score) {
+  if (score.voices.length !== 1 || score.accompaniment?.length) return;
+  const notes = arrangePiano(score, "classic");
+  if (!notes) return;
   score.voices.push("钢琴和弦伴奏");
   score.accompaniment = [1];
   score.pianoTrack = 1;
-  score.notes = score.notes.concat(notes);
+  score.pianoStyle = "classic";
+  score.notes = notes;
 }

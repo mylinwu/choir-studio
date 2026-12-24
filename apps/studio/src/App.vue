@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PianoStyles from "./PianoStyles.vue";
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -264,6 +265,8 @@ const {
   newNote,
   mapRange,
   toggleBacking,
+  switchStyle,
+  canUndoStyle,
   setMeter: applyMeter,
 } = useEditor(lib, player, () => show(""));
 const setMeter = (e: Event) => applyMeter((e.target as HTMLSelectElement).value);
@@ -376,9 +379,6 @@ watch(current, () => {
       (stored === "原谱" && s.value?.pages.length))
   )
     tab.value = stored;
-  draft.value = undefined;
-  undo.value = [];
-  redo.value = [];
   zoom.value = 100;
   follow.value = true;
   ui.value = "";
@@ -918,6 +918,17 @@ async function share(t: string) {
                     v-model.number="vol[i]"
                   /><small>{{ vol[i] }}%</small>
                 </div>
+                <PianoStyles
+                  v-if="s.pianoTrack === i"
+                  :current="s.pianoStyle"
+                  :revised="s.revised"
+                  :can-undo="canUndoStyle"
+                  :loading="loading"
+                  :playing="playing"
+                  @play="play()"
+                  @select="switchStyle"
+                  @undo="back()"
+                />
                 <div class="row sub">
                   <button @click="practice(i, '突出')">突出该部</button
                   ><button @click="practice(i, '缺声')">缺部练习</button>

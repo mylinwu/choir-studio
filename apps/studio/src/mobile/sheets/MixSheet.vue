@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PianoStyles from "../../PianoStyles.vue";
 import { storeToRefs } from "pinia";
 import { RotateCcw, VolumeX, Volume2 } from "lucide-vue-next";
 import { useLibrary } from "../../library";
@@ -8,8 +9,8 @@ import Sheet from "../Sheet.vue";
 
 const emit = defineEmits<{ close: [] }>();
 const { score: s } = storeToRefs(useLibrary());
-const { config, solo, vol, mute, reset, practice } = need(playerKey);
-const { toggleBacking } = need(editorKey);
+const { config, loading, playing, play, solo, vol, mute, reset, practice } = need(playerKey);
+const { toggleBacking, switchStyle, canUndoStyle, back } = need(editorKey);
 </script>
 <template>
   <Sheet title="声部与音量" @close="emit('close')">
@@ -57,6 +58,17 @@ const { toggleBacking } = need(editorKey);
           <input v-model.number="vol[i]" type="range" min="0" max="100" :aria-label="v + '音量'" />
           <small class="m-val">{{ vol[i] }}%</small>
         </div>
+        <PianoStyles
+          v-if="s.pianoTrack === i"
+          :current="s.pianoStyle"
+          :revised="s.revised"
+          :can-undo="canUndoStyle"
+          :loading="loading"
+          :playing="playing"
+          @play="play()"
+          @select="switchStyle"
+          @undo="back()"
+        />
         <div class="m-row">
           <button class="m-chip" @click="practice(i, '突出')">突出该部</button>
           <button class="m-chip" @click="practice(i, '缺声')">缺部练习</button>

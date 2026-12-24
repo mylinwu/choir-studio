@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { expect, it } from "vitest";
 import { Q, check, empty, type Score } from "./core";
-import { addPiano } from "./harmony";
+import { withPiano } from "./notation";
+import { addPiano, arrangePiano } from "./harmony";
 import { midi, pack, toMidi, unpack } from "./formats";
 import { variants } from "./sound";
 
@@ -106,4 +107,48 @@ it("旧版 Dolce 简谱工程及原始校对版本只补一次伴奏", () => {
   expect(s.pianoTrack).toBe(1);
   expect(base?.notes).toEqual(s.notes);
   expect(unpack(pack(s, base)).s.notes).toEqual(s.notes);
+});
+
+it("四种风格只替换伴奏，切换后支持工程回读，整小节休止不发音", () => {
+  const score = melody([60, 0, 67, 72]);
+  const original = structuredClone(score.notes);
+  addPiano(score);
+  for (const style of ["classic", "arpeggio", "ballad", "jazz"] as const) {
+    const notes = arrangePiano(score, style)!;
+    const next = { ...score, notes, pianoStyle: style };
+    check(next);
+    expect(notes.filter((n) => !n.v)).toEqual(original);
+    expect(notes.some((n) => n.v && n.t >= 4 * Q && n.t < 8 * Q)).toBe(false);
+    const first = notes.filter((n) => n.v && n.t < 4 * Q);
+    const starts = [...new Set(first.map((n) => n.t / Q))];
+    if (style === "classic") expect(starts).toEqual([0, 1, 2, 3]);
+    if (style === "ballad")
+      expect(first.every((n) => n.d === 4 * Q)).toBe(true);
+    if (style === "arpeggio")
+      expect(first.map((n) => n.t / Q)).toEqual([
+        0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5,
+      ]);
+    if (style === "jazz")
+      expect(first.filter((n) => n.t === Q / 2).map((n) => n.m)).toEqual([
+        59, 55, 52, 48,
+      ]);
+    expect(unpack(pack(next, score)).s).toEqual(next);
+  }
+});
+
+it("加入伴奏分谱保留调号和歌词，两个分谱 ID 各自对应", () => {
+  const s = melody([60, 67]);
+  s.xml =
+    '<score-partwise><part-list><score-part id="P1"/></part-list><part id="P1"><measure><attributes><key><fifths>2</fifths></key></attributes><note><lyric><text>春</text></lyric></note></measure></part></score-partwise>';
+  addPiano(s);
+  const combined = withPiano(s);
+  expect(combined.startsWith("<?xml")).toBe(true);
+  const xml = new DOMParser().parseFromString(combined, "application/xml");
+  expect(xml.querySelector("lyric text")?.textContent).toBe("春");
+  expect(xml.querySelector("key fifths")?.textContent).toBe("2");
+  for (const selector of ["score-part", "part"])
+    expect(Array.from(xml.querySelectorAll(selector), (n) => n.id)).toEqual([
+      "P1",
+      "ChoirPiano",
+    ]);
 });
