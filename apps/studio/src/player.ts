@@ -16,6 +16,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     shift: 0,
     tone: "柔和钢琴",
     expression: true,
+    pianoReverb: 30,
     count: false,
     click: false,
   });
@@ -38,6 +39,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     sources: AudioBufferSourceNode[] = [],
     pad = 0,
     origin = 0,
+    scheduledStart = 0,
     raf = 0,
     task: AbortController | undefined;
   let limiter: DynamicsCompressorNode | undefined;
@@ -85,6 +87,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
         "practice-" + key,
         JSON.stringify({
           speed: config.speed,
+          pianoReverb: config.pianoReverb,
           shift: config.shift,
           vol: vol.value,
           mute: mute.value,
@@ -100,6 +103,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       remember(old);
       invalidate();
       config.speed = 100;
+      config.pianoReverb = 30;
       config.shift = 0;
       loop.value = false;
       solo.value = -1;
@@ -115,8 +119,17 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
         const saved = JSON.parse(
           localStorage.getItem("practice-" + id) || "null",
         );
+        if (
+          lib.score.pianoTrack === 1 &&
+          saved?.vol?.length === 1 &&
+          saved.mute?.length === 1
+        ) {
+          saved.vol.push(40);
+          saved.mute.push(false);
+        }
         if (saved && saved.vol?.length === vol.value.length) {
           config.speed = saved.speed;
+          config.pianoReverb = saved.pianoReverb ?? 30;
           config.shift = saved.shift;
           vol.value = saved.vol;
           mute.value = saved.mute;
@@ -128,9 +141,15 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     { flush: "post" },
   );
   watch(
-    () => lib.score,
-    () => {
+    [() => lib.score, () => lib.current],
+    ([score, id], [previous, previousId]) => {
+      const resume =
+        id === previousId &&
+        score?.pianoTrack != null &&
+        score.notes !== previous?.notes &&
+        (playing.value || loading.value);
       invalidate();
+      if (resume) void play();
       while (vol.value.length < (lib.score?.voices.length || 0)) {
         vol.value.push(100);
         mute.value.push(false);
@@ -138,7 +157,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     },
   );
   watch(config, () => {
-    const resume = playing.value;
+    const resume = playing.value || loading.value;
     invalidate();
     if (resume) play();
   });
@@ -146,6 +165,12 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     if (!playing.value || !lib.score || !time.value) return;
     const s = lib.score,
       tl = time.value;
+    // Web Audio schedules the sources slightly ahead. Keep the cursor still
+    // during that lead-in, including when another style is selected immediately.
+    if (ctx.currentTime < scheduledStart) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
     let seconds = ctx.currentTime - origin;
     if (loop.value && seconds >= tl.sec(s.bars[to.value])) {
       const a = tl.sec(s.bars[from.value - 1]),
@@ -170,6 +195,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       tick.value = s.bars[from.value - 1];
     const when = ctx.currentTime + 0.04,
       offset = tick.value === 0 ? 0 : pad + tl.sec(tick.value);
+    scheduledStart = when;
     origin = when - offset + pad;
     limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -6;
@@ -207,6 +233,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     try {
       ctx ??= new AudioContext();
       await ctx.resume();
+      if (req.signal.aborted) return;
       if (!pcm.length) {
         const r = await job(
           { type: "listen", s: clean(lib.score), config: { ...config } },

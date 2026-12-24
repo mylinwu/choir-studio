@@ -14,7 +14,10 @@ const lib = useLibrary();
 const { score: s, issues } = storeToRefs(lib);
 const { config, preset, exportAudio, solo } = need(playerKey);
 const layers = need(layersKey);
-const modes = ["完整合唱", "独立声部", "突出声部", "缺声部练习"];
+const modes = computed(() => [
+  "完整合唱", "独立声部", "突出声部", "缺声部练习",
+  ...(s.value?.accompaniment?.length ? ["仅伴奏", "合唱含伴奏"] : []),
+]);
 const singers = computed(() =>
   s.value!.voices
     .map((name, i) => ({ name, i }))
@@ -26,10 +29,18 @@ const voice = ref(
 );
 const approved = ref(false);
 const stop = computed(() => blockers(s.value!));
+const groups = computed(() => [
+  mode.value === 0 || mode.value === 5,
+  mode.value === 1,
+  mode.value === 2,
+  mode.value === 3,
+  mode.value >= 4,
+]);
 const choice = computed(() => {
   const score = s.value!;
-  const groups = [0, 1, 2, 3].map((k) => k === mode.value);
-  const list = variants(score.voices, [...groups, false], score.accompaniment);
+  const list = variants(score.voices, groups.value, score.accompaniment);
+  if (mode.value === 4) return list.find(f => f.path.startsWith("04-"));
+  if (mode.value === 5) return list.find(f => f.path.startsWith("05-"));
   return mode.value === 0
     ? list[0]
     : list.find((f) => f.path.split("/")[1]?.startsWith(voice.value + 1 + "-"));
@@ -44,7 +55,7 @@ async function start() {
   }
   if (issues.value.length && !approved.value) return lib.say("请先确认校对提示");
   if (!choice.value) return lib.say("请选择要导出的声部");
-  preset.groups = [mode.value === 0, mode.value === 1, mode.value === 2, mode.value === 3, false];
+  preset.groups = groups.value;
   await layers.close();
   void exportAudio(choice.value.path);
 }
@@ -60,7 +71,7 @@ async function start() {
         </button>
       </div>
     </div>
-    <div v-if="mode > 0" class="m-field">
+    <div v-if="mode > 0 && mode < 4" class="m-field">
       <span>声部</span>
       <div class="m-chips wrapped">
         <button v-for="x in singers" :key="x.i" :class="{ on: voice === x.i }" @click="voice = x.i">

@@ -2,6 +2,7 @@
 import { version as appVersion } from "../../package.json";
 import LogSettings from "../components/settings/LogSettings.vue";
 import { playerKey, need } from "./context";
+import { platform } from "../platform";
 import Sheet from "./Sheet.vue";
 
 const theme = defineModel<string>("theme", { required: true });
@@ -31,7 +32,10 @@ const { config } = need(playerKey);
         </option>
       </select>
     </label>
-    <p class="m-note">
+    <p v-if="platform.imageOmr" class="m-note">
+      图片和扫描 PDF 使用 Dolce 离线识谱，五线谱照片也可用 homr 识别。
+    </p>
+    <p v-else class="m-note">
       手机端不包含照片和扫描件识谱（Audiveris）。请在电脑版识谱并校对，再通过 .choir
       工程导入手机。
     </p>

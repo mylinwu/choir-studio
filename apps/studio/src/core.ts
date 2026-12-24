@@ -12,6 +12,7 @@ export type Note = {
   staff?: number;
   written?: number;
 };
+export type PianoStyle = "classic" | "arpeggio" | "alberti" | "wide" | "triplet" | "wave" | "ballad" | "jazz";
 export type Score = {
   title: string;
   author: string;
@@ -25,6 +26,8 @@ export type Score = {
   pages: string[];
   original?: string;
   accompaniment?: number[];
+  pianoTrack?: number;
+  pianoStyle?: PianoStyle;
   engine?: string;
   blocked?: string[];
   tempoSource?: "original" | "inferred" | "manual";

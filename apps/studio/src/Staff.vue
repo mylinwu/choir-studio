@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, watch, ref, nextTick } from "vue";
 import { type Score, type Note, colors, Q } from "./core";
-import { notation } from "./notation";
+import { notation, withPiano } from "./notation";
 const p = defineProps<{
   score: Score;
   tick: number;
@@ -70,7 +70,9 @@ async function draw() {
       drawSubtitle: false,
       drawCredits: false,
     });
-    const data = original ? s.xml! : notation(s, p.only);
+    const data = original
+      ? (s.pianoTrack == null ? s.xml! : withPiano(s))
+      : notation(s, p.only);
     await os.load(data);
     if (current !== generation) return;
     os.Zoom = p.zoom / 100;
@@ -95,7 +97,12 @@ async function draw() {
             for (const gn of ve.notes) {
               const g = (gn as any).getSVGGElement?.() as
                 SVGGElement | undefined;
-              const n = candidates.shift();
+              // OSMD uses 48 for middle C. Chord layout can reorder its notes.
+              const pitch = gn.sourceNote.Pitch;
+              const index = s.pianoTrack != null && pitch
+                ? candidates.findIndex(n => n.m === pitch.getHalfTone() + 12)
+                : 0;
+              const n = index < 0 ? undefined : candidates.splice(index, 1)[0];
               if (!g || !n) continue;
               g.style.setProperty("--voice", colors[n.v % 8]);
               g.classList.add("playnote");

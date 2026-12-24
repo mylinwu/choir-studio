@@ -4,3 +4,5 @@
 *.png binary
 *.icns binary
 *.mp3 binary
+
+engines/scan/ocr/* binary

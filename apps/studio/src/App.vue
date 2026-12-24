@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PianoStyles from "./PianoStyles.vue";
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -168,7 +169,7 @@ const sheetMode = computed(
     !!s.value?.pages.length &&
     tab.value !== "五线谱" &&
     tab.value !== "音符视图" &&
-    !(tab.value === "校对" && s.value?.engine === "Audiveris"),
+    !(tab.value === "校对" && ["Audiveris", "Dolce", "homr"].includes(s.value?.engine || "")),
 );
 function turnSheet(delta: number) {
   const score = s.value;
@@ -264,6 +265,8 @@ const {
   newNote,
   mapRange,
   toggleBacking,
+  switchStyle,
+  canUndoStyle,
   setMeter: applyMeter,
 } = useEditor(lib, player, () => show(""));
 const setMeter = (e: Event) => applyMeter((e.target as HTMLSelectElement).value);
@@ -376,9 +379,6 @@ watch(current, () => {
       (stored === "原谱" && s.value?.pages.length))
   )
     tab.value = stored;
-  draft.value = undefined;
-  undo.value = [];
-  redo.value = [];
   zoom.value = 100;
   follow.value = true;
   ui.value = "";
@@ -918,6 +918,18 @@ async function share(t: string) {
                     v-model.number="vol[i]"
                   /><small>{{ vol[i] }}%</small>
                 </div>
+                <PianoStyles
+                  v-if="s.pianoTrack === i"
+                  v-model:reverb="config.pianoReverb"
+                  :current="s.pianoStyle"
+                  :revised="s.revised"
+                  :can-undo="canUndoStyle"
+                  :loading="loading"
+                  :playing="playing"
+                  @play="play()"
+                  @select="switchStyle"
+                  @undo="back()"
+                />
                 <div class="row sub">
                   <button @click="practice(i, '突出')">突出该部</button
                   ><button @click="practice(i, '缺声')">缺部练习</button>
@@ -1201,7 +1213,7 @@ async function share(t: string) {
         <template v-else-if="modal === '导入乐谱'">
           <button class="drop" @click="choose">
             <FileUp />将乐谱拖到这里，或选择文件<small
-              >电子 PDF · MusicXML · MXL · MIDI · .choir</small
+              >PDF · MusicXML · MXL · MIDI · .choir</small
             >
           </button>
           <label
@@ -1219,12 +1231,20 @@ async function share(t: string) {
           <p class="hint">
             {{
               native
-                ? "可选择 PDF 或图片，多选 JPG、PNG 可以排序后识别为一首歌。"
+                ? "支持简谱和五线谱图片、扫描 PDF。多选 JPG、PNG 可排序后合并。"
                 : "图片和扫描件请使用完整桌面版。"
             }}
           </p>
-          <label v-if="native"
-            >强制增强识谱，跳过缓存<input type="checkbox" v-model="lib.enhance"
+          <label v-if="native">
+            图片和 PDF 谱种
+            <select v-model="lib.scanMode">
+              <option value="auto">自动识别</option>
+              <option value="jianpu">简谱 · Dolce</option>
+              <option value="staff">五线谱 · Audiveris</option>
+            </select>
+          </label>
+          <label v-if="native && lib.scanMode !== 'jianpu'"
+            >强制使用 Audiveris，跳过缓存<input type="checkbox" v-model="lib.enhance"
           /></label>
         </template>
         <template v-else-if="modal === '导出练习音频'">

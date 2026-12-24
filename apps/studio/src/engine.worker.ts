@@ -8,6 +8,14 @@ self.onmessage = async ({ data }) => {
   try {
     const { type, s, config, groups, format, bitrate, bytes, title } = data;
     const start = performance.now();
+    if (type === "raster") {
+      const { rasterize } = await import("./raster");
+      const pages = rasterize(bytes, data.ext, data.mobile, (done, total) =>
+        notify({ status: `正在读取扫描件 · ${done}/${total} 页`, progress: 0.2 * done / total }),
+      );
+      notify({ pages }, pages.map((page) => page.buffer));
+      return;
+    }
     if (type === "preview") {
       const m = await import("mupdf");
       const doc = m.Document.openDocument(

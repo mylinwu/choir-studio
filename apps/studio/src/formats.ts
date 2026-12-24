@@ -1,3 +1,4 @@
+import { addPiano, signatureKeys } from "./harmony";
 import { inferMeter, suggestTempo } from "./inference";
 import { unzipSync, zipSync, strToU8, strFromU8 } from "fflate";
 import MidiLib from "@tonejs/midi";
@@ -91,6 +92,14 @@ export function unpack(data: Uint8Array) {
     s.original = btoa(a);
   }
   if (base) check(base);
+  // Earlier Dolce projects only recorded the notation in the review prompt.
+  if (s.engine === "Dolce" && s.issues.some(x => x.startsWith("简谱识别结果"))) {
+    addPiano(s);
+    if (base && s.pianoTrack != null && base.voices.length === 1) {
+      base.xml = s.xml;
+      addPiano(base);
+    }
+  }
   if (!s.pages.every((x) => x.startsWith("data:image/png;base64,")))
     throw Error("无效预览图");
   return { s, base: base ? { ...base, pages: s.pages, xml: s.xml } : null };
@@ -109,7 +118,8 @@ export function toMidi(s: Score) {
   const ns = events(s);
   for (let [i, name] of s.voices.entries()) {
     const tr = file.addTrack();
-    tr.name = name;
+    // midi-file reads and writes text as byte strings.
+    tr.name = strFromU8(strToU8(name), true);
     tr.channel = i % 16;
     for (let n of ns.filter((a) => a.v === i))
       tr.addNote({
@@ -150,7 +160,13 @@ export function midi(data: Uint8Array, title: string, force = false) {
     ticks = (t: number) => Math.round((t * Q) / m.header.ppq);
   s.voices = [];
   for (const tr of m.tracks.filter((tr) => tr.notes.length)) {
-    const v = s.voices.push(tr.name || "音轨 " + (s.voices.length + 1)) - 1;
+    let name = tr.name;
+    try {
+      name = new TextDecoder("utf-8", { fatal: true }).decode(strToU8(name, true));
+    } catch {
+      // Keep legacy single-byte track names.
+    }
+    const v = s.voices.push(name || "音轨 " + (s.voices.length + 1)) - 1;
     for (let n of tr.notes)
       s.notes.push({
         v,
@@ -193,7 +209,7 @@ export function midi(data: Uint8Array, title: string, force = false) {
 }
 const parse = (xml: string) =>
   new DOMParser().parseFromString(xml, "application/xml");
-export function musicxml(data: Uint8Array, title: string, force = false) {
+export function musicxml(data: Uint8Array, title: string, force = false, sourcePages?: number[]) {
   let xml: string;
   if (data[0] === 80 && data[1] === 75) {
     const z = readZip(data),
@@ -237,6 +253,8 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
   const tempos = new Map<number, number>(),
     repeats = new Map<number, number>();
   let offset = 0;
+  let pageIndex = 0;
+  const measurePages: number[] = [];
   for (const [pi, part] of parts.entries()) {
     let div = 1,
       beats = 4,
@@ -256,6 +274,10 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
         s.voices.push(names + (staves > 1 ? " " + (i + 1) : ""));
     }
     for (const [mi, b] of Array.from(part.children).entries()) {
+      if (!pi && sourcePages) {
+        if (mi && b.querySelector('print[new-page="yes"]')) pageIndex++;
+        measurePages.push(sourcePages[pageIndex]);
+      }
       const start = s.bars[mi];
       if (start == null) throw Error("各分谱小节数不一致");
       let t = 0,
@@ -275,24 +297,7 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
             if (!mi) s.meter = get("beats") + "/" + get("beat-type");
           }
           if (get("fifths") && !mi)
-            s.key =
-              [
-                "C♭",
-                "G♭",
-                "D♭",
-                "A♭",
-                "E♭",
-                "B♭",
-                "F",
-                "C",
-                "G",
-                "D",
-                "A",
-                "E",
-                "B",
-                "F♯",
-                "C♯",
-              ][+get("fifths") + 7] || "";
+            s.key = signatureKeys[+get("fifths") + 7] || "";
           if (a.querySelector("transpose"))
             transpose = +get("chromatic") + 12 * +get("octave-change");
         }
@@ -371,7 +376,7 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
           t += dur;
         }
         extent = Math.max(extent, t, pt + dur);
-        const written = a.querySelector("rest")
+        const written = a.querySelector("rest,unpitched")
           ? 0
           : (+get("octave") + 1) * 12 +
             [0, 2, 4, 5, 7, 9, 11]["CDEFGAB".indexOf(get("step"))] +
@@ -382,6 +387,7 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
           : staff;
         s.notes.push({
           v: offset + voice,
+          ...(sourcePages && { pg: measurePages[mi] }),
           staff: pi,
           m: written ? written + transpose : 0,
           written,

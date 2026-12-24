@@ -4,10 +4,43 @@ export type Settings = {
   shift: number;
   tone: string;
   expression: boolean;
+  pianoReverb?: number;
   count: boolean;
   click: boolean;
 };
 export const R = 44100;
+// Parallel damped reflections followed by two all-pass diffusers. Work in
+// place so playback and offline export share the same short delay buffers.
+function pianoRoom(samples: Float32Array, amount: number) {
+  if (!amount) return;
+  const mix = Math.min(100, Math.max(0, amount)) / 100;
+  const delays = [1117, 1277, 1429, 1559, 1613, 1789].map(
+    (size) => new Float32Array(size),
+  );
+  const damped = new Float32Array(delays.length);
+  const diffusers = [557, 397].map((size) => new Float32Array(size));
+  for (let i = 0; i < samples.length; i++) {
+    const dry = samples[i];
+    let wet = 0;
+    for (let j = 0; j < delays.length; j++) {
+      const line = delays[j];
+      const pos = i % line.length;
+      damped[j] += 0.56 * (line[pos] - damped[j]);
+      line[pos] = dry + 0.79 * damped[j];
+      wet += damped[j];
+    }
+    wet /= delays.length;
+    for (const line of diffusers) {
+      const pos = i % line.length;
+      const out = line[pos] - 0.5 * wet;
+      line[pos] = wet + 0.5 * out;
+      wet = out;
+    }
+    const fade = Math.min(1, (samples.length - i) / (0.1 * R));
+    samples[i] = dry + wet * mix * fade;
+  }
+}
+
 export function audio(s: Score, opt: Settings, bank: Int16Array) {
   const clock = timeline(s, opt.speed);
   const pad = opt.count ? clock.sec(s.bars[1]) : 0;
@@ -22,7 +55,8 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
       dur = end - start,
       m = e.m + opt.shift;
     if (m < 1 || m > 127 || dur <= 0) continue;
-    const key = m + ":" + dur + ":" + (end === size - R);
+    const tone = e.v === s.pianoTrack ? "柔和钢琴" : opt.tone;
+    const key = tone + ":" + m + ":" + dur + ":" + (end === size - R);
     let buf = cache.get(key);
     if (!buf) {
       const hold =
@@ -39,13 +73,13 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
         const idx = i * ratio,
           j = Math.floor(idx);
         let value = 0;
-        if (opt.tone === "持续音" || opt.tone === "管风琴") {
+        if (tone === "持续音" || tone === "管风琴") {
           const f = i * freq;
           value =
             0.19 *
             (Math.sin(f) +
               0.16 * Math.sin(2 * f) +
-              (opt.tone === "管风琴"
+              (tone === "管风琴"
                 ? 0.32 * Math.sin(f * 3) + 0.11 * Math.sin(f * 4)
                 : 0)) *
             Math.min(1, i / 500);
@@ -54,7 +88,7 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
             (bank[base + j] +
               (bank[base + j + 1] - bank[base + j]) * (idx - j)) /
             32768;
-          if (opt.tone === "柔和钢琴") {
+          if (tone === "柔和钢琴") {
             prev += 0.37 * (value - prev);
             value = prev;
           }
@@ -71,6 +105,8 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
     for (let i = 0; i < buf.length && start + i < size; i++)
       dst[start + i] += buf[i] * gain;
   }
+  if (s.pianoTrack != null && tracks[s.pianoTrack])
+    pianoRoom(tracks[s.pianoTrack], opt.pianoReverb ?? 30);
   let click: Float32Array | undefined;
   if (opt.count || opt.click) {
     click = new Float32Array(size);
@@ -167,7 +203,13 @@ export function variants(
           }),
       );
   });
-  for (const f of files) for (const v of backing) f.gains[v] = 0;
+  for (const f of files) {
+    for (const v of backing) f.gains[v] = 0;
+    // Omitting the only singer leaves just the piano for practice.
+    if (!f.gains.some(Boolean)) {
+      for (const v of backing) f.gains[v] = 1;
+    }
+  }
   if (groups[4] && backing.length) {
     for (const f of [...files])
       files.push({

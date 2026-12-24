@@ -200,6 +200,8 @@ def notices(root, dest):
         folder = next(registry.glob('*/' + pkg['name'] + '-' + pkg['version']), None)
         license = tomllib.loads((folder / 'Cargo.toml').read_text(encoding='utf-8'))['package'].get('license') if folder else None
         record('cargo', pkg['name'], pkg['version'], license, folder)
+    for notice in sorted((root / 'engines/scan').glob('*.txt')):
+        texts.append(f'\n---- Dolce / {notice.name} ----\n' + notice.read_text(encoding='utf-8'))
     for name, content in [('依赖.tsv', '\n'.join(rows)), ('第三方声明.txt', '\n'.join(texts))]:
         (dest / name).write_text(content, encoding='utf-8-sig')
     write_json(dest / '识谱引擎来源.json', read_json(root / 'engines/audiveris/manifest.json'))

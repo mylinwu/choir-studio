@@ -204,12 +204,20 @@ async function chooseImage(camera: boolean) {
     />
     <Sheet v-if="layers.sheet.value === 'import'" title="导入乐谱" @close="layers.close()">
       <template v-if="platform.imageOmr">
+        <label class="m-field">
+          <span>图片和 PDF 谱种</span>
+          <select v-model="lib.scanMode">
+            <option value="auto">自动识别</option>
+            <option value="jianpu">简谱</option>
+            <option value="staff">五线谱</option>
+          </select>
+        </label>
         <button class="m-item" :disabled="pickingImage" @click="chooseImage(true)"><Camera />拍照识谱</button>
         <button class="m-item" :disabled="pickingImage" @click="chooseImage(false)"><Image />从相册选图</button>
-        <p class="m-hint">支持单页五线谱，照片在手机上离线识别。请让整页入镜。</p>
+        <p class="m-hint">简谱和五线谱均可离线识别。拍照请让整页入镜，扫描 PDF 每次最多 12 页。</p>
       </template>
       <p class="m-hint">
-        文件导入支持 MusicXML / MXL、MIDI、电子版 PDF 和 .choir 工程。
+        文件导入支持 MusicXML / MXL、MIDI、{{ platform.imageOmr ? "PDF" : "电子版 PDF" }} 和 .choir 工程。
       </p>
       <p v-if="!platform.imageOmr" class="m-note">
         照片和扫描件需要在电脑版识谱。请在电脑版 Choir Studio 中导入并校对，再通过「分享」保存

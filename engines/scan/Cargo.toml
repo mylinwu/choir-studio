@@ -1,0 +1,9 @@
+[package]
+name = "choir-scan"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+dolce-omr = { version = "=0.9.1", default-features = false, features = ["tract"] }
+dolce-omr-core = "=0.9.1"
+dolce-model = "=0.9.1"

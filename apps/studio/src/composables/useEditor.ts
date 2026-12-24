@@ -1,5 +1,7 @@
-import { ref, computed } from "vue";
-import { Q, check, type Note } from "../core";
+import { ref, computed, watch, shallowRef } from "vue";
+import { Q, check, type Note, type PianoStyle, type Score } from "../core";
+import { arrangePiano } from "../harmony";
+import { correctInitialMeter } from "../notation";
 import type { useLibrary } from "../library";
 import type { usePlayer } from "../player";
 
@@ -10,48 +12,107 @@ export function useEditor(
   done: () => void = () => {},
 ) {
   const { current: measure, solo, seek, go } = player;
+  type Revision = Pick<Score, "notes" | "pianoStyle" | "revised">;
+  type HistoryEntry = Revision & { arrangement: boolean };
+  const snapshot = (
+    { notes, pianoStyle, revised }: Score,
+    arrangement: boolean,
+  ): HistoryEntry => ({
+    arrangement,
+    notes,
+    pianoStyle,
+    revised,
+  });
   const index = ref(-1),
     draft = ref<Note>(),
-    undo = ref<Note[][]>([]),
-    redo = ref<Note[][]>([]);
+    undo = shallowRef<HistoryEntry[]>([]),
+    redo = shallowRef<HistoryEntry[]>([]);
+  watch(
+    () => lib.current,
+    () => {
+      undo.value = [];
+      redo.value = [];
+      draft.value = undefined;
+    },
+  );
+  const canUndoStyle = computed(() => !!undo.value.at(-1)?.arrangement);
   const bars = computed(() => (lib.score?.bars.length || 1) - 1);
   function editAt(n: Note) {
     index.value = lib.score!.notes.indexOf(n);
     draft.value = { ...n };
     seek(n.t);
   }
-  function change(notes: Note[], save = true) {
-    const next = { ...lib.score!, notes, revised: true };
+  function change(notes: Note[]) {
+    const style =
+      notes === lib.baseline?.notes
+        ? lib.baseline?.pianoStyle
+        : lib.score!.pianoStyle;
+    commit({ notes, pianoStyle: style, revised: true });
+  }
+  function switchStyle(style: PianoStyle) {
+    const score = lib.score;
+    if (score?.pianoTrack !== 1) return;
+    const sameStyle = (score.pianoStyle ?? "classic") === style;
+    const notes = arrangePiano(score, style);
+    if (!notes)
+      return lib.say("无法配伴奏，请检查旋律是否有重叠音、空声部或曲谱过长");
+    if (
+      sameStyle &&
+      notes.length === score.notes.length &&
+      notes.every((note, i) => {
+        const old = score.notes[i];
+        return (
+          note === old ||
+          (note.v === old.v &&
+            note.t === old.t &&
+            note.d === old.d &&
+            note.m === old.m &&
+            note.g === old.g &&
+            !old.tie)
+        );
+      })
+    )
+      return lib.say("伴奏已匹配当前旋律");
+    commit({ notes, pianoStyle: style, revised: score.revised }, true);
+  }
+  function commit(revision: Revision, arrangement = false) {
+    const next = { ...lib.score!, ...revision };
     try {
       check(next);
     } catch (e) {
       lib.fail(e, "修改音符校验");
       return;
     }
-    if (save) {
-      undo.value.push(lib.score!.notes);
-      if (undo.value.length > 40) undo.value.shift();
-      redo.value = [];
-    }
+    undo.value = [...undo.value.slice(-39), snapshot(lib.score!, arrangement)];
+    redo.value = [];
     lib.edit(next);
     draft.value = undefined;
   }
   function back(isRedo = false) {
     const a = isRedo ? redo : undo,
       b = isRedo ? undo : redo;
-    if (a.value.length) {
-      b.value.push(lib.score!.notes);
-      change(JSON.parse(JSON.stringify(a.value.pop())), false);
-    }
+    const entry = a.value.at(-1);
+    if (!entry) return;
+    const { arrangement, ...revision } = entry;
+    a.value = a.value.slice(0, -1);
+    b.value = [...b.value, snapshot(lib.score!, arrangement)];
+    lib.edit({ ...lib.score!, ...revision });
+    draft.value = undefined;
   }
   function apply(mode = "") {
     let notes = [...lib.score!.notes];
     if (mode === "remove") {
       const n = notes[index.value];
-      if (n.pg != null) notes[index.value] = { ...n, m: 0, tie: false };
+      if (n.pg != null && n.x != null && n.y != null)
+        notes[index.value] = { ...n, m: 0, tie: false };
       else notes.splice(index.value, 1);
     } else if (index.value === -1 || mode === "add")
-      notes.push({ ...draft.value!, pg: undefined, x: undefined, y: undefined });
+      notes.push({
+        ...draft.value!,
+        pg: undefined,
+        x: undefined,
+        y: undefined,
+      });
     else notes[index.value] = { ...draft.value! };
     change(notes);
   }
@@ -117,12 +178,13 @@ export function useEditor(
     const score = lib.score!;
     lib.edit({
       ...score,
+      // Meter edits survive note undo/redo, including a return to the original melody.
+      xml: score.xml && correctInitialMeter(score.xml, meter),
       meter,
       meters: [
         { t: 0, value: meter },
         ...(score.meters || []).filter((m) => m.t > 0),
       ],
-      revised: true,
       issues: score.issues.filter(
         (x) => !x.startsWith("拍号不清") && !x.startsWith("未读到拍号"),
       ),
@@ -151,5 +213,7 @@ export function useEditor(
     mapRange,
     setMeter,
     toggleBacking,
+    switchStyle,
+    canUndoStyle,
   };
 }
