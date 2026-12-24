@@ -96,7 +96,12 @@ async function draw() {
             for (const gn of ve.notes) {
               const g = (gn as any).getSVGGElement?.() as
                 SVGGElement | undefined;
-              const n = candidates.shift();
+              // OSMD uses 48 for middle C. Chord layout can reorder its notes.
+              const pitch = gn.sourceNote.Pitch;
+              const index = s.pianoTrack != null && pitch
+                ? candidates.findIndex(n => n.m === pitch.getHalfTone() + 12)
+                : 0;
+              const n = index < 0 ? undefined : candidates.splice(index, 1)[0];
               if (!g || !n) continue;
               g.style.setProperty("--voice", colors[n.v % 8]);
               g.classList.add("playnote");
