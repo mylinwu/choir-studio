@@ -297,6 +297,7 @@ export const useLibrary = defineStore("library", () => {
     current.value = id;
     score.value = { ...s, title: item.value!.title };
     baseline.value = base ?? s;
+    item.value!.voices = s.voices.length;
     item.value!.access = Date.now();
     await persist();
   }

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { musicxml } from "./formats";
+import { addPiano } from "./harmony";
 import { check } from "./core";
 
 export async function imagePng(data: Uint8Array) {
@@ -321,6 +322,7 @@ export async function recognizeScan(
     check(score);
     score.title = title;
     score.engine = "Dolce";
+    if (result.numbered) addPiano(score);
     const kind = result.numbered ? "简谱" : "五线谱";
     score.issues.push(
       `${kind}识别结果请对照原谱核对每页首末小节、调号、节奏和声部`,

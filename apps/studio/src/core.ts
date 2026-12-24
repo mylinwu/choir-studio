@@ -25,6 +25,7 @@ export type Score = {
   pages: string[];
   original?: string;
   accompaniment?: number[];
+  pianoTrack?: number;
   engine?: string;
   blocked?: string[];
   tempoSource?: "original" | "inferred" | "manual";

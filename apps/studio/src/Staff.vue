@@ -57,6 +57,7 @@ async function draw() {
     const original =
       !!s.xml &&
       !s.revised &&
+      s.pianoTrack == null &&
       !s.sharedStaffVoices &&
       p.only < 0 &&
       !s.xml.includes("<repeat") &&

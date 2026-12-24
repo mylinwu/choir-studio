@@ -22,7 +22,8 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
       dur = end - start,
       m = e.m + opt.shift;
     if (m < 1 || m > 127 || dur <= 0) continue;
-    const key = m + ":" + dur + ":" + (end === size - R);
+    const tone = e.v === s.pianoTrack ? "柔和钢琴" : opt.tone;
+    const key = tone + ":" + m + ":" + dur + ":" + (end === size - R);
     let buf = cache.get(key);
     if (!buf) {
       const hold =
@@ -39,13 +40,13 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
         const idx = i * ratio,
           j = Math.floor(idx);
         let value = 0;
-        if (opt.tone === "持续音" || opt.tone === "管风琴") {
+        if (tone === "持续音" || tone === "管风琴") {
           const f = i * freq;
           value =
             0.19 *
             (Math.sin(f) +
               0.16 * Math.sin(2 * f) +
-              (opt.tone === "管风琴"
+              (tone === "管风琴"
                 ? 0.32 * Math.sin(f * 3) + 0.11 * Math.sin(f * 4)
                 : 0)) *
             Math.min(1, i / 500);
@@ -54,7 +55,7 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
             (bank[base + j] +
               (bank[base + j + 1] - bank[base + j]) * (idx - j)) /
             32768;
-          if (opt.tone === "柔和钢琴") {
+          if (tone === "柔和钢琴") {
             prev += 0.37 * (value - prev);
             value = prev;
           }
@@ -167,7 +168,13 @@ export function variants(
           }),
       );
   });
-  for (const f of files) for (const v of backing) f.gains[v] = 0;
+  for (const f of files) {
+    for (const v of backing) f.gains[v] = 0;
+    // Omitting the only singer leaves just the piano for practice.
+    if (!f.gains.some(Boolean)) {
+      for (const v of backing) f.gains[v] = 1;
+    }
+  }
   if (groups[4] && backing.length) {
     for (const f of [...files])
       files.push({
