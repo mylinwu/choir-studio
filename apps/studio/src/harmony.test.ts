@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it } from "vitest";
 import { Q, check, empty, type Score } from "./core";
-import { withPiano } from "./notation";
+import { notation, withPiano } from "./notation";
 import { useEditor } from "./composables/useEditor";
 import { addPiano, arrangePiano } from "./harmony";
 import { midi, pack, toMidi, unpack } from "./formats";
@@ -193,4 +193,18 @@ it("半小节从主和弦转到属和弦，再回到主和弦", () => {
   expect(notes.filter((n) => n.v && n.m < 48).map((n) => n.m)).toEqual([
     36, 43, 36,
   ]);
+});
+
+it("三连分解每拍有一组完整的三连音标记", () => {
+  const score = melody([60, 72]);
+  addPiano(score);
+  score.pianoStyle = "triplet";
+  score.notes = arrangePiano(score, "triplet")!;
+  const xml = new DOMParser().parseFromString(
+    notation(score, 1),
+    "application/xml",
+  );
+  expect(xml.querySelectorAll("time-modification")).toHaveLength(12);
+  expect(xml.querySelectorAll('tuplet[type="start"]')).toHaveLength(4);
+  expect(xml.querySelectorAll('tuplet[type="stop"]')).toHaveLength(4);
 });

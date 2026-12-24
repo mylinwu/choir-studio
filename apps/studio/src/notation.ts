@@ -62,6 +62,12 @@ export function notation(s: Score, only = -1) {
           alter = [1, 3, 6, 8, 10].includes(i);
         const triplet = v === s.pianoTrack && s.pianoStyle === "triplet" &&
           lengths.some((_, k) => dur * 3 === (8 * Q) / 2 ** k);
+        const offset = (t - start) % (3 * dur);
+        let tuplet = "";
+        if (triplet && !chord && t - offset + 3 * dur <= end) {
+          if (offset === 0) tuplet = '<tuplet type="start"/>';
+          if (offset === 2 * dur) tuplet = '<tuplet type="stop"/>';
+        }
         const written = triplet ? dur * 1.5 : dur;
         let type = 0,
           dot = false,
@@ -98,10 +104,11 @@ export function notation(s: Score, only = -1) {
           "</type>" +
           (dot ? "<dot/>" : "") +
           (triplet ? "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>" : "") +
-          (held || more
+          (held || more || tuplet
             ? "<notations>" +
               (held ? '<tied type="stop"/>' : "") +
               (more ? '<tied type="start"/>' : "") +
+              tuplet +
               "</notations>"
             : "") +
           "</note>";
