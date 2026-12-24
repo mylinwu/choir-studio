@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8b182bad399d1e855a1102f4dadf0a6f899e4c48
+          ref: 97264ff40b6263a3080ba1193cfc4ffbefbf801b
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: ./scripts/build-win.ps1 -Bundles setup
+      - run: python scripts/release.py --platform windows --version 0.2.7 --windows-bundles setup
       - uses: actions/upload-artifact@v4
         with:
           name: ChoirStudio-Windows-x64
