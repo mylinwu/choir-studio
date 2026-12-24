@@ -115,6 +115,10 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
         const saved = JSON.parse(
           localStorage.getItem("practice-" + id) || "null",
         );
+        if (lib.score.pianoTrack === 1 && saved?.vol?.length === 1 && saved.mute?.length === 1) {
+          saved.vol.push(40);
+          saved.mute.push(false);
+        }
         if (saved && saved.vol?.length === vol.value.length) {
           config.speed = saved.speed;
           config.shift = saved.shift;
