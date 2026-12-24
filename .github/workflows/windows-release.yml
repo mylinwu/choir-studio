@@ -1,0 +1,30 @@
+name: Windows release 0.2.8
+on:
+  push:
+    branches: [devin/release-win-028]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-2022
+    timeout-minutes: 100
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 06119676f6ecf769c622baf6f2be1a6a2fabb6fb
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python scripts/release.py --platform windows --version 0.2.8 --windows-bundles all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChoirStudio-Windows-x64
+          path: release/0.2.8/
+          if-no-files-found: error
+          compression-level: 0
