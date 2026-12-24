@@ -220,3 +220,20 @@ it("阿尔贝蒂低音在 A 小调保留小三度", () => {
       .map((n) => n.m),
   ).toEqual([45, 52, 48, 52]);
 });
+
+it("删除首音后的休止符只开启一组三连音，截断的弱起不产生孤立终点", () => {
+  const s = melody([60, 72]);
+  addPiano(s);
+  s.pianoStyle = "triplet";
+  s.notes = arrangePiano(s, "triplet")!.filter((n) => !n.v || n.t !== 0);
+  const parse = () =>
+    new DOMParser().parseFromString(notation(s, 1), "application/xml");
+  const xml = parse();
+  expect(xml.querySelectorAll('tuplet[type="start"]')).toHaveLength(4);
+  expect(xml.querySelectorAll('tuplet[type="stop"]')).toHaveLength(4);
+  s.bars = [0, Q / 2, 4.5 * Q];
+  s.notes[0].d = Q / 2;
+  s.notes[1].t = Q / 2;
+  s.notes = arrangePiano(s, "triplet")!;
+  expect(parse().querySelectorAll("tuplet")).toHaveLength(0);
+});
