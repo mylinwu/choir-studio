@@ -193,7 +193,7 @@ export function midi(data: Uint8Array, title: string, force = false) {
 }
 const parse = (xml: string) =>
   new DOMParser().parseFromString(xml, "application/xml");
-export function musicxml(data: Uint8Array, title: string, force = false) {
+export function musicxml(data: Uint8Array, title: string, force = false, sourcePages?: number[]) {
   let xml: string;
   if (data[0] === 80 && data[1] === 75) {
     const z = readZip(data),
@@ -237,6 +237,8 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
   const tempos = new Map<number, number>(),
     repeats = new Map<number, number>();
   let offset = 0;
+  let pageIndex = 0;
+  const measurePages: number[] = [];
   for (const [pi, part] of parts.entries()) {
     let div = 1,
       beats = 4,
@@ -256,6 +258,10 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
         s.voices.push(names + (staves > 1 ? " " + (i + 1) : ""));
     }
     for (const [mi, b] of Array.from(part.children).entries()) {
+      if (!pi && sourcePages) {
+        if (mi && b.querySelector('print[new-page="yes"]')) pageIndex++;
+        measurePages.push(sourcePages[pageIndex]);
+      }
       const start = s.bars[mi];
       if (start == null) throw Error("各分谱小节数不一致");
       let t = 0,
@@ -382,6 +388,7 @@ export function musicxml(data: Uint8Array, title: string, force = false) {
           : staff;
         s.notes.push({
           v: offset + voice,
+          ...(sourcePages && { pg: measurePages[mi] }),
           staff: pi,
           m: written ? written + transpose : 0,
           written,

@@ -106,3 +106,13 @@ it("简谱节奏 X 保留时值且不产生低音 C", () => {
   </measure></part></score-partwise>`), "节奏");
   expect(score.notes.map(n => [n.t, n.m])).toEqual([[0, 0], [Q, 60]]);
 });
+
+it("扫描谱跟随原谱翻页，跳过未识别的页", () => {
+  const note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>";
+  const data = strToU8(`<score-partwise><part>
+    <measure>${note}</measure>
+    <measure><print new-page="yes"/>${note}</measure>
+  </part></score-partwise>`);
+  const score = musicxml(data, "翻页", false, [0, 2]);
+  expect(unpack(pack(score, score)).s.notes.map(n => n.pg)).toEqual([0, 2]);
+});

@@ -84,17 +84,42 @@ pub fn scan(
         Recognition::Jianpu { score, binary } => {
             // Row coordinates are in the uniformly resized, stacked bitmap.
             let mut covered = vec![false; height_ends.len()];
+            let mut note_pages = Vec::new();
             for row in &score.rows {
                 if row.nums.is_empty() {
                     continue;
                 }
                 let y = (row.top_y + row.bottom_y) * 0.5 * total_height as f64 / binary.h as f64;
                 let index = height_ends.partition_point(|end| *end as f64 <= y);
+                note_pages.extend(std::iter::repeat_n(index, row.nums.len()));
                 if let Some(page) = covered.get_mut(index) {
                     *page = true;
                 }
             }
-            let model = dolce_omr_core::todoc::jianpu::recognized_to_doc(&score);
+            let mut model = dolce_omr_core::todoc::jianpu::recognized_to_doc(&score);
+            // Map recognized digits back to measures even when a system spans several voices.
+            use dolce_model::doc::Element;
+            let page_by_id: std::collections::HashMap<_, _> = model
+                .num_of
+                .iter()
+                .map(|&(id, index)| (id, note_pages[index]))
+                .collect();
+            for part in &mut model.doc.songs[0].parts {
+                let mut previous = None;
+                for measure in &mut part.measures {
+                    let page = measure.elements.iter().find_map(|element| match element {
+                        Element::Chord(chord) => page_by_id.get(&chord.id).copied(),
+                        _ => None,
+                    });
+                    if let Some(page) = page {
+                        if previous.is_some_and(|last| last != page) {
+                            measure.print.get_or_insert_with(Default::default).new_page =
+                                Some(true);
+                        }
+                        previous = Some(page);
+                    }
+                }
+            }
             let xml = score_doc_to_music_xml(&model.doc, None, &Default::default())
                 .map_err(|e| format!("简谱转换失败：{}", e.key))?;
             Ok(Output {

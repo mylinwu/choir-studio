@@ -316,7 +316,8 @@ export async function recognizeScan(
     });
     if (signal.aborted) throw Error("已取消");
     report("正在核对识谱结果", 0.92);
-    const score = musicxml(new TextEncoder().encode(result.xml), title, force);
+    const sourcePages = pages.map((_, i) => i).filter(i => !result.missingPages.includes(i + 1));
+    const score = musicxml(new TextEncoder().encode(result.xml), title, force, sourcePages);
     check(score);
     score.title = title;
     score.engine = "Dolce";

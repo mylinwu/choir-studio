@@ -26,7 +26,7 @@ const staff = computed(
     (p.review && (!p.score.pages.length || ["Audiveris", "Dolce", "homr"].includes(p.score.engine || ""))),
 );
 const sheet = computed(() => (p.mode === "音符视图" ? [] : p.score.pages)),
-  notes = computed(() => p.score.notes.filter((n) => n.pg === page.value)),
+  notes = computed(() => p.score.notes.filter((n) => n.pg === page.value && n.x != null && n.y != null)),
   count = computed(() =>
     staff.value
       ? 1

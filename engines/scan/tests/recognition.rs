@@ -19,6 +19,12 @@ fn automatic_mode_preserves_both_pages_for_each_notation() {
         let result = choir_scan::scan(&bytes, "auto", true, &AtomicBool::new(false), |_, _, _| {})
             .expect("recognize two pages");
         assert_eq!(result.numbered, numbered);
+        let (first, second) = result
+            .xml
+            .split_once(r#"new-page="yes""#)
+            .expect("page break");
+        assert_eq!(first.matches("<pitch>").count(), 80);
+        assert_eq!(second.matches("<pitch>").count(), 80);
         assert!(result.missing_pages.is_empty());
         assert_eq!(result.xml.matches("<pitch>").count(), 160);
         assert_eq!(result.xml.matches("<measure ").count(), 40);
