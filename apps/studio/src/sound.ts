@@ -242,7 +242,7 @@ export function exportVariants(
   only?: string,
 ) {
   const active = new Set<number>();
-  for (const n of s.notes)
+  for (const n of events(s))
     if (n.m && (!expression || n.g) && n.m + shift >= 1 && n.m + shift <= 127)
       active.add(n.v);
   const seen = new Set<string>();

@@ -46,6 +46,11 @@ it("选段内休止的独立声部不输出静音文件", () => {
   });
   expect(list.map((f) => f.gains)).toEqual([[1, 0]]);
 });
+it("延音沿用起音力度，零力度的起音不会生成静音文件", () => {
+  const tied = { ...s, notes: [{ ...s.notes[0], g: 0 }, s.notes[1]] };
+  expect(exportVariants(tied, [true], { shift: 0, expression: true })).toEqual([]);
+  expect(exportVariants(tied, [true], { shift: 0, expression: false })).toHaveLength(1);
+});
 it("截取跨界延音，恢复变拍和变速，预备拍和尾音计入 WAV 体积", () => {
   const part = excerpt(s, 2, 2);
   check(part);
