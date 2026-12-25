@@ -62,6 +62,9 @@ it("恢复段落并按音频时钟每两遍自动切换，最终保持缺声", a
   expect(player.tick.value).toBe(Q);
   expect(player.vol.value).toEqual([20, 100]);
   expect(player.config.speed).toBe(50);
+  lib.score = { ...lib.score!, sections: [] };
+  await nextTick();
+  expect(player.playing.value).toBe(true);
   player.prepareExport();
   player.exportFrom.value = 1;
   await nextTick();

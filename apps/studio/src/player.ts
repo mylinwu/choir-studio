@@ -155,6 +155,15 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
   watch(
     [() => lib.score, () => lib.current],
     ([score, id], [previous, previousId]) => {
+      if (
+        id === previousId &&
+        score && previous &&
+        score.sections !== previous.sections &&
+        score.notes === previous.notes &&
+        score.tempo === previous.tempo &&
+        score.bars === previous.bars &&
+        score.voices === previous.voices
+      ) return;
       const resume =
         id === previousId &&
         score?.pianoTrack != null &&
