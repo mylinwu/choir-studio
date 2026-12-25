@@ -350,10 +350,17 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     return [preset.groups[0], false, false, false, preset.groups[4]];
   }
   const rangeOnly = ref(false);
+  const exportFrom = ref(1);
+  const exportTo = ref(1);
+  function prepareExport() {
+    rangeOnly.value = loop.value;
+    exportFrom.value = from.value;
+    exportTo.value = to.value;
+  }
   const exportScore = computed(() => {
     if (!lib.score) return;
     const score = clean(lib.score);
-    return rangeOnly.value ? excerpt(score, from.value, to.value) : score;
+    return rangeOnly.value ? excerpt(score, exportFrom.value, exportTo.value) : score;
   });
   const count = computed(() => {
     const s = exportScore.value;
@@ -376,7 +383,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     const label =
       list.length === 1 ? list[0].path.replaceAll("/", "-") : "练习";
     const range = rangeOnly.value
-      ? "-第" + from.value + "–" + to.value + "小节"
+      ? "-第" + exportFrom.value + "–" + exportTo.value + "小节"
       : "";
     const name = s.title + "-" + label + range;
     return lib.run("合成练习音频", async (signal, progress) => {
@@ -421,6 +428,9 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     count,
     exportAudio,
     rangeOnly,
+    exportFrom,
+    exportTo,
+    prepareExport,
     estimate,
     rehearse,
     automatic,

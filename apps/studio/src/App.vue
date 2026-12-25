@@ -419,7 +419,7 @@ function choosePreset(e: Event) {
 }
 watch(modal, (v) => {
   approved.value = false;
-  if (v === "导出练习音频") player.rangeOnly.value = loop.value;
+  if (v === "导出练习音频") player.prepareExport();
   if (v !== "排列乐谱照片" && !processing.value) clearPhotos();
 });
 onMounted(async () => {

@@ -13,8 +13,8 @@ import Sheet from "../Sheet.vue";
 const emit = defineEmits<{ close: [] }>();
 const lib = useLibrary();
 const { score: s, issues } = storeToRefs(lib);
-const { config, preset, exportAudio, solo, rangeOnly, loop } = need(playerKey);
-rangeOnly.value = loop.value;
+const { config, preset, exportAudio, solo, prepareExport } = need(playerKey);
+prepareExport();
 const layers = need(layersKey);
 const modes = computed(() => [
   singers.value.length === 1 ? "旋律" : "完整合唱", "独立声部", "突出声部", "缺声部练习",

@@ -6,7 +6,7 @@ import { platform } from "./platform";
 
 const props = defineProps<{ files: number }>();
 const lib = useLibrary();
-const { rangeOnly, from, to, estimate } = need(playerKey);
+const { rangeOnly, exportFrom: from, exportTo: to, estimate } = need(playerKey);
 const bars = computed(() => lib.score!.bars.length - 1);
 const size = computed(() => estimate(props.files));
 </script>
