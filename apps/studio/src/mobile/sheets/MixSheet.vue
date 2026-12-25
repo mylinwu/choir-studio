@@ -70,9 +70,9 @@ const { toggleBacking, switchStyle, canUndoStyle, back } = need(editorKey);
           @select="switchStyle"
           @undo="back()"
         />
-        <div class="m-row">
+        <div v-if="s.voices.length > 1" class="m-row">
           <button class="m-chip" @click="practice(i, '突出')">突出该部</button>
-          <button class="m-chip" @click="practice(i, '缺声')">缺部练习</button>
+          <button class="m-chip" @click="practice(i, '缺声')">{{ s.voices.length - (s.accompaniment?.length ?? 0) === 1 && !s.accompaniment?.includes(i) ? "仅伴奏" : "缺部练习" }}</button>
         </div>
       </div>
     </div>

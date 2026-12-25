@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ExportRange from "../../ExportRange.vue";
 import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { Download } from "lucide-vue-next";
@@ -12,11 +13,12 @@ import Sheet from "../Sheet.vue";
 const emit = defineEmits<{ close: [] }>();
 const lib = useLibrary();
 const { score: s, issues } = storeToRefs(lib);
-const { config, preset, exportAudio, solo } = need(playerKey);
+const { config, preset, exportAudio, solo, rangeOnly, loop } = need(playerKey);
+rangeOnly.value = loop.value;
 const layers = need(layersKey);
 const modes = computed(() => [
-  "完整合唱", "独立声部", "突出声部", "缺声部练习",
-  ...(s.value?.accompaniment?.length ? ["仅伴奏", "合唱含伴奏"] : []),
+  singers.value.length === 1 ? "旋律" : "完整合唱", "独立声部", "突出声部", "缺声部练习",
+  ...(s.value?.accompaniment?.length ? ["仅伴奏", singers.value.length === 1 ? "旋律含伴奏" : "合唱含伴奏"] : []),
 ]);
 const singers = computed(() =>
   s.value!.voices
@@ -56,17 +58,19 @@ async function start() {
   if (issues.value.length && !approved.value) return lib.say("请先确认校对提示");
   if (!choice.value) return lib.say("请选择要导出的声部");
   preset.groups = groups.value;
+  const path = choice.value.path;
   await layers.close();
-  void exportAudio(choice.value.path);
+  void exportAudio(path);
 }
 </script>
 <template>
   <Sheet title="导出练习音频" @close="emit('close')">
+    <ExportRange :files="1" />
     <p v-for="msg in stop" :key="msg" class="m-note warn">{{ msg }}</p>
     <div class="m-field">
       <span>内容</span>
       <div class="m-seg wrap">
-        <button v-for="(t, i) in modes" :key="t" :class="{ on: mode === i }" @click="mode = i">
+        <button v-for="(t, i) in modes" v-show="singers.length > 1 || i === 0 || i >= 4" :key="t" :class="{ on: mode === i }" @click="mode = i">
           {{ t }}
         </button>
       </div>

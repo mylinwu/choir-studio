@@ -1,7 +1,7 @@
-import { computed, ref, reactive, watch } from "vue";
-import { bar, timeline, type Score } from "./core";
+import { nextTick, computed, ref, reactive, watch } from "vue";
+import { bar, timeline, type PracticeSection, type Score } from "./core";
 import { useLibrary, job, output } from "./library";
-import { R, variants } from "./sound";
+import { R, exportVariants, excerpt, estimateExport } from "./sound";
 const clean = (s: Score) => ({
   ...s,
   pages: [],
@@ -33,6 +33,11 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     lib.score ? timeline(lib.score, config.speed) : null,
   );
   const current = computed(() => (lib.score ? bar(lib.score, tick.value) : 1));
+  const target = ref(0);
+  const automatic = ref(false);
+  const stage = ref(0);
+  const stages = ["突出", "合唱", "缺声"];
+  let lastLoop = 0;
   let ctx: AudioContext,
     pcm: AudioBuffer[] = [],
     gains: GainNode[] = [],
@@ -105,7 +110,14 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       config.speed = 100;
       config.pianoReverb = 30;
       config.shift = 0;
+      target.value =
+        lib.score?.voices.findIndex(
+          (_, i) => !lib.score?.accompaniment?.includes(i),
+        ) ?? 0;
+      automatic.value = false;
+      stage.value = 0;
       loop.value = false;
+      rangeOnly.value = false;
       solo.value = -1;
       from.value = 1;
       to.value = (lib.score?.bars.length ?? 2) - 1;
@@ -175,6 +187,16 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     if (loop.value && seconds >= tl.sec(s.bars[to.value])) {
       const a = tl.sec(s.bars[from.value - 1]),
         b = tl.sec(s.bars[to.value]);
+      const round = Math.floor((seconds - a) / (b - a));
+      if (automatic.value && round >= lastLoop + 2) {
+        const next = Math.min(
+          2,
+          stage.value + Math.floor((round - lastLoop) / 2),
+        );
+        lastLoop += (next - stage.value) * 2;
+        setStage(next);
+        if (next === 2) automatic.value = false;
+      }
       seconds = a + ((seconds - a) % (b - a));
     } else if (seconds >= tl.total + 1) {
       stop();
@@ -195,6 +217,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       tick.value = s.bars[from.value - 1];
     const when = ctx.currentTime + 0.04,
       offset = tick.value === 0 ? 0 : pad + tl.sec(tick.value);
+    lastLoop = 0;
     scheduledStart = when;
     origin = when - offset + pad;
     limiter = ctx.createDynamicsCompressor();
@@ -267,9 +290,11 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     );
   }
   watch([loop, from, to], () => {
+    automatic.value = false;
     if (playing.value) seek(tick.value);
   });
   function reset() {
+    automatic.value = false;
     solo.value = -1;
     vol.value.fill(100);
     mute.value.fill(false);
@@ -283,19 +308,77 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     }
     if (mode === "缺声") mute.value[i] = true;
   }
+  function setStage(index: number) {
+    const wasAutomatic = automatic.value;
+    stage.value = index;
+    practice(target.value, stages[index]);
+    automatic.value = wasAutomatic;
+  }
+  async function rehearse(section: PracticeSection, auto = false, index = 0) {
+    const score = lib.score;
+    if (
+      !score ||
+      !score.voices[section.voice] ||
+      score.accompaniment?.includes(section.voice)
+    )
+      return lib.say("请选择演唱声部");
+    if ((auto || index === 2) && score.voices.length < 2)
+      return lib.say("缺声部自测需要其他声部或伴奏");
+    stop();
+    target.value = section.voice;
+    config.speed = section.speed;
+    from.value = section.from;
+    to.value = section.to;
+    loop.value = true;
+    go(section.from);
+    setStage(index);
+    // Let speed and loop watchers discard the old audio before starting.
+    await nextTick();
+    if (lib.score !== score) return;
+    automatic.value = auto;
+    if (section.hint) lib.say(section.hint);
+    await play();
+  }
   const preset = reactive({
     groups: [true, true, false, false, false],
     format: "mp3",
     bitrate: 192,
   });
-  const count = computed(() =>
-    lib.score
-      ? variants(lib.score.voices, preset.groups, lib.score.accompaniment)
-          .length
-      : 0,
-  );
+  function exportGroups(s: Score) {
+    if (s.voices.length - (s.accompaniment?.length ?? 0) !== 1)
+      return [...preset.groups];
+    return [preset.groups[0], false, false, false, preset.groups[4]];
+  }
+  const rangeOnly = ref(false);
+  const exportScore = computed(() => {
+    if (!lib.score) return;
+    const score = clean(lib.score);
+    return rangeOnly.value ? excerpt(score, from.value, to.value) : score;
+  });
+  const count = computed(() => {
+    const s = exportScore.value;
+    return s ? exportVariants(s, exportGroups(s), config).length : 0;
+  });
+  function estimate(files: number) {
+    return estimateExport(
+      exportScore.value!,
+      config,
+      files,
+      preset.format,
+      preset.bitrate,
+    );
+  }
   function exportAudio(only?: string) {
-    const s = lib.score!;
+    const s = exportScore.value!;
+    const groups = only ? [...preset.groups] : exportGroups(s);
+    const list = exportVariants(s, groups, config, only);
+    if (!list.length) return lib.say("所选声部在当前范围内没有可播放的音符");
+    const label =
+      list.length === 1 ? list[0].path.replaceAll("/", "-") : "练习";
+    const range = rangeOnly.value
+      ? "-第" + from.value + "–" + to.value + "小节"
+      : "";
+    const name = s.title + "-" + label + range;
     return lib.run("合成练习音频", async (signal, progress) => {
       const start = performance.now();
       const r = await job(
@@ -304,14 +387,14 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
           config: { ...config },
           s: clean(s),
           ...preset,
-          groups: [...preset.groups],
+          groups,
           only,
         },
         progress,
         signal,
       );
       const sec = ((performance.now() - start) / 1000).toFixed(2);
-      if (await output(r.buf, s.title + "-练习." + r.format))
+      if (await output(r.buf, name + "." + r.format))
         lib.say("已导出 · 渲染和编码用时 " + sec + " 秒");
     });
   }
@@ -337,5 +420,12 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     preset,
     count,
     exportAudio,
+    rangeOnly,
+    estimate,
+    rehearse,
+    automatic,
+    target,
+    stage,
+    stages,
   };
 }

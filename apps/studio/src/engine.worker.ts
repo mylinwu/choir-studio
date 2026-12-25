@@ -1,4 +1,5 @@
-import { audio, mix, wav, variants, R } from "./sound";
+import { pack } from "./formats";
+import { audio, mix, wav, exportVariants, R } from "./sound";
 import { zipSync, strToU8 } from "fflate";
 import { check } from "./core";
 import { createMp3Encoder } from "wasm-media-encoders";
@@ -8,6 +9,14 @@ self.onmessage = async ({ data }) => {
   try {
     const { type, s, config, groups, format, bitrate, bytes, title } = data;
     const start = performance.now();
+    if (type === "save") {
+      const bytes = pack(s, data.base);
+      let raw = "";
+      for (let i = 0; i < bytes.length; i += 16384)
+        raw += String.fromCharCode(...bytes.subarray(i, i + 16384));
+      notify({ value: btoa(raw) });
+      return;
+    }
     if (type === "raster") {
       const { rasterize } = await import("./raster");
       const pages = rasterize(bytes, data.ext, data.mobile, (done, total) =>
@@ -70,10 +79,8 @@ self.onmessage = async ({ data }) => {
       );
       return;
     }
-    const list = variants(s.voices, groups, s.accompaniment).filter(
-      (f) => !data.only || f.path === data.only,
-    );
-    if (!list.length) throw Error("请至少选择一项");
+    const list = exportVariants(s, groups, config, data.only);
+    if (!list.length) throw Error("所选声部在当前范围内没有可播放的音符");
     const encoder = format === "mp3" ? await createMp3Encoder() : null;
     const files: Record<string, Uint8Array> = {};
     for (let [i, f] of list.entries()) {

@@ -41,6 +41,66 @@ function pianoRoom(samples: Float32Array, amount: number) {
   }
 }
 
+// Rebase a bar range before synthesis so even a short excerpt of a long song fits.
+export function excerpt(s: Score, from: number, to: number): Score {
+  if (
+    !Number.isInteger(from) ||
+    !Number.isInteger(to) ||
+    from < 1 ||
+    to < from ||
+    to >= s.bars.length
+  )
+    throw Error("请检查导出小节范围");
+  const start = s.bars[from - 1],
+    end = s.bars[to];
+  const inside = (p: { t: number }) => p.t > start && p.t < end;
+  const meter = s.meters?.findLast((p) => p.t <= start)?.value ?? s.meter;
+  const notes = events(s)
+    .filter((n) => n.t < end && n.t + n.d > start)
+    .map((n) => {
+      const onset = Math.max(start, n.t);
+      return {
+        ...n,
+        t: onset - start,
+        d: Math.min(end, n.t + n.d) - onset,
+        tie: false,
+      };
+    });
+  return {
+    ...s,
+    notes,
+    meter,
+    sections: undefined,
+    bars: s.bars.slice(from - 1, to + 1).map((t) => t - start),
+    tempo: [
+      { t: 0, b: s.tempo.findLast((p) => p.t <= start)!.b },
+      ...s.tempo.filter(inside).map((p) => ({ ...p, t: p.t - start })),
+    ],
+    meters: [
+      { t: 0, value: meter },
+      ...(s.meters ?? []).filter(inside).map((p) => ({ ...p, t: p.t - start })),
+    ],
+  };
+}
+
+export function estimateExport(
+  s: Score,
+  config: Settings,
+  count: number,
+  format: string,
+  bitrate: number,
+) {
+  const clock = timeline(s, config.speed);
+  const seconds = clock.total + (config.count ? clock.sec(s.bars[1]) : 0) + 1;
+  const samples = Math.round(seconds * R);
+  const bytes =
+    count * (format === "wav" ? 44 + samples * 2 : seconds * bitrate * 125);
+  const tracks = s.voices.length + Number(config.count || config.click);
+  // Float tracks, one mix and PCM buffer, plus encoded files and the ZIP copy.
+  const peak = samples * (tracks * 4 + 6) + bytes * (count > 1 ? 2 : 1);
+  return { mib: (bytes / 1048576).toFixed(1), peak };
+}
+
 export function audio(s: Score, opt: Settings, bank: Int16Array) {
   const clock = timeline(s, opt.speed);
   const pad = opt.count ? clock.sec(s.bars[1]) : 0;
@@ -174,14 +234,39 @@ export function wav(pcm: Int16Array) {
   a.set(new Uint8Array(pcm.buffer), 44);
   return a;
 }
+// An excerpt can contain only rests for a singer who enters later in the song.
+export function exportVariants(
+  s: Score,
+  groups: boolean[],
+  { shift, expression }: Pick<Settings, "shift" | "expression">,
+  only?: string,
+) {
+  const active = new Set<number>();
+  for (const n of s.notes)
+    if (n.m && (!expression || n.g) && n.m + shift >= 1 && n.m + shift <= 127)
+      active.add(n.v);
+  const seen = new Set<string>();
+  return variants(s.voices, groups, s.accompaniment).filter((file) => {
+    if (only && file.path !== only) return false;
+    const gains = file.gains.map((gain, i) => (active.has(i) ? gain : 0));
+    const key = gains.join(",");
+    if (!gains.some(Boolean) || seen.has(key)) return false;
+    file.gains = gains;
+    seen.add(key);
+    return true;
+  });
+}
+
 export function variants(
   voices: string[],
   groups: boolean[],
   backing: number[] = [],
 ) {
   const files: { path: string; gains: number[] }[] = [];
-  if (groups[0])
-    files.push({ path: "00-完整合唱/完整合唱", gains: voices.map(() => 1) });
+  if (groups[0]) {
+    const title = voices.length - backing.length === 1 ? "旋律" : "完整合唱";
+    files.push({ path: "00-完整合唱/" + title, gains: voices.map(() => 1) });
+  }
   ["独立声部", "突出声部", "缺声部练习"].forEach((g, j) => {
     if (groups[j + 1])
       voices.forEach(
@@ -205,21 +290,26 @@ export function variants(
   });
   for (const f of files) {
     for (const v of backing) f.gains[v] = 0;
-    // Omitting the only singer leaves just the piano for practice.
-    if (!f.gains.some(Boolean)) {
-      for (const v of backing) f.gains[v] = 1;
-    }
   }
+  const minusOnlySinger = files.some((f) => !f.gains.some(Boolean));
+  const audible = files.filter((f) => f.gains.some(Boolean));
   if (groups[4] && backing.length) {
-    for (const f of [...files])
-      files.push({
+    for (const f of [...audible])
+      audible.push({
         path: "05-含伴奏/" + f.path,
         gains: f.gains.map((g, i) => (backing.includes(i) ? 0.4 : g)),
       });
-    files.push({
-      path: "04-伴奏/钢琴伴奏",
+  }
+  if ((groups[4] || minusOnlySinger) && backing.length)
+    audible.push({
+      path: "04-伴奏/仅伴奏",
       gains: voices.map((_, v) => +backing.includes(v)),
     });
-  }
-  return files;
+  const seen = new Set<string>();
+  return audible.filter((f) => {
+    const key = f.gains.join(",");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
