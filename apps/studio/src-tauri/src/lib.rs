@@ -135,7 +135,11 @@ fn take_incoming(app: tauri::AppHandle) -> Result<Vec<serde_json::Value>, String
     let mut dirs: Vec<_> = dirs.flatten().map(|d| d.path()).filter(|p| p.is_dir()).collect();
     dirs.sort();
     let mut files = vec![];
+    // Leave subsequent files on disk until the current import is saved.
     for dir in dirs {
+        if !files.is_empty() {
+            break;
+        }
         let found = std::fs::read_dir(&dir)
             .into_iter()
             .flatten()
