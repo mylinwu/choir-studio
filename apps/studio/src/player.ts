@@ -37,7 +37,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
   const automatic = ref(false);
   const stage = ref(0);
   const stages = ["突出", "合唱", "缺声"];
-  let lastLoop = 0;
+  let completedLoops = 0;
   let ctx: AudioContext,
     pcm: AudioBuffer[] = [],
     gains: GainNode[] = [],
@@ -188,16 +188,15 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       const a = tl.sec(s.bars[from.value - 1]),
         b = tl.sec(s.bars[to.value]);
       const round = Math.floor((seconds - a) / (b - a));
-      if (automatic.value && round >= lastLoop + 2) {
-        const next = Math.min(
-          2,
-          stage.value + Math.floor((round - lastLoop) / 2),
-        );
-        lastLoop += (next - stage.value) * 2;
-        setStage(next);
+      // Rebase the clock at each wrap. Only completed loops survive a pause.
+      origin += round * (b - a);
+      seconds -= round * (b - a);
+      if (automatic.value) {
+        completedLoops += round;
+        const next = Math.min(2, Math.floor(completedLoops / 2));
+        if (next !== stage.value) setStage(next);
         if (next === 2) automatic.value = false;
       }
-      seconds = a + ((seconds - a) % (b - a));
     } else if (seconds >= tl.total + 1) {
       stop();
       tick.value = 0;
@@ -217,7 +216,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       tick.value = s.bars[from.value - 1];
     const when = ctx.currentTime + 0.04,
       offset = tick.value === 0 ? 0 : pad + tl.sec(tick.value);
-    lastLoop = 0;
+
     scheduledStart = when;
     origin = when - offset + pad;
     limiter = ctx.createDynamicsCompressor();
@@ -335,6 +334,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     // Let speed and loop watchers discard the old audio before starting.
     await nextTick();
     if (lib.score !== score) return;
+    completedLoops = 0;
     automatic.value = auto;
     if (section.hint) lib.say(section.hint);
     await play();
