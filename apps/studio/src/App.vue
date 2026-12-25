@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import PianoStyles from "./PianoStyles.vue";
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
+import PracticeSections from "./PracticeSections.vue";
+import ExportRange from "./ExportRange.vue";
+import { playerKey } from "./mobile/context";
+import { provide, ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   Search,
@@ -90,6 +94,8 @@ import { storeToRefs } from "pinia";
 const lib = useLibrary(),
   { score: s, items, current, folders, item, issues } = storeToRefs(lib);
 const player = usePlayer(lib);
+provide(playerKey, player);
+const single = computed(() => s.value && s.value.voices.length - (s.value.accompaniment?.length ?? 0) === 1);
 const {
   config,
   playing,
@@ -181,12 +187,12 @@ function turnSheet(delta: number) {
   lib.edit({ ...score, imageRotation: angle || undefined });
 }
 let unlisten: (() => void) | undefined;
-function searchLibrary() {
-  home();
+async function searchLibrary() {
+  await home();
   nextTick(() => document.querySelector<HTMLInputElement>("#query")?.focus());
 }
-function home(p = "我的歌曲", f = "") {
-  lib.close();
+async function home(p = "我的歌曲", f = "") {
+  if (!(await lib.close())) return;
   pane.value = p;
   folder.value = f;
   query.value = "";
@@ -345,8 +351,7 @@ function shortcut(e: KeyboardEvent) {
     mod = e.metaKey || e.ctrlKey;
   if (mod && k === "o") show("导入乐谱");
   else if (mod && k === "k") {
-    home();
-    nextTick(() => document.querySelector<HTMLInputElement>("#query")?.focus());
+    void searchLibrary();
   } else if (mod && k === "\\") left.value = !left.value;
   else if (!s.value) return;
   else if (mod && k === "e" && e.shiftKey) show("导出练习音频");
@@ -414,12 +419,21 @@ function choosePreset(e: Event) {
 }
 watch(modal, (v) => {
   approved.value = false;
+  if (v === "导出练习音频") player.prepareExport();
   if (v !== "排列乐谱照片" && !processing.value) clearPhotos();
 });
 onMounted(async () => {
   window.addEventListener("keydown", shortcut);
   try {
     await lib.init();
+    if (native) {
+      const win = getCurrentWindow();
+      await win.onCloseRequested(async (event) => {
+        if (!lib.unsaved()) return;
+        event.preventDefault();
+        if (await lib.flush()) await win.destroy();
+      });
+    }
     if (platform.omr)
       engineReady.value = await invoke<boolean>("get_engine_status");
     if (native)
@@ -930,9 +944,9 @@ async function share(t: string) {
                   @select="switchStyle"
                   @undo="back()"
                 />
-                <div class="row sub">
+                <div v-if="s.voices.length > 1" class="row sub">
                   <button @click="practice(i, '突出')">突出该部</button
-                  ><button @click="practice(i, '缺声')">缺部练习</button>
+                  ><button @click="practice(i, '缺声')">{{single && !s.accompaniment?.includes(i) ? "仅伴奏" : "缺部练习"}}</button>
                 </div>
               </div>
               <label
@@ -1120,6 +1134,7 @@ async function share(t: string) {
               "
             />
             <small>{{ clock(time.total) }}</small>
+            <button @click="show('练习段落')">{{ player.automatic.value ? '渐进 · '+player.stages[player.stage.value] : '练习段落' }}</button>
             <button :class="{ chosen: loop }" @click="loop = !loop">
               <Repeat2 />循环
             </button>
@@ -1166,7 +1181,8 @@ async function share(t: string) {
           <div class="spacer"></div>
           <button @click="show('')"><X /></button>
         </div>
-        <template v-if="modal === '排列乐谱照片'">
+        <PracticeSections v-if="modal === '练习段落' && s" @close="show('')" />
+        <template v-else-if="modal === '排列乐谱照片'">
           <p class="hint">
             从上到下按页码排列。旋转可纠正倒置，合并后使用本地识谱。
           </p>
@@ -1248,6 +1264,7 @@ async function share(t: string) {
           /></label>
         </template>
         <template v-else-if="modal === '导出练习音频'">
+          <ExportRange :files="count" />
           <p class="warn" v-for="msg in blockers(s!)">{{ msg }}</p>
           <details v-if="issues.length">
             <summary>查看 {{ issues.length }} 项校对提示</summary>
@@ -1262,7 +1279,7 @@ async function share(t: string) {
             </select></label
           >
           <label
-            v-for="(group, i) in [
+            v-for="(group, i) in single ? ['旋律'] : [
               '完整合唱',
               '独立声部',
               '突出各声部',
@@ -1279,9 +1296,10 @@ async function share(t: string) {
               个文件</small
             ></label
           >
+          <small v-if="!single" class="hint">重复组合及全程休止的音轨会自动略过。</small>
           <hr />
           <label v-if="s!.accompaniment?.length"
-            >附加伴奏版及纯伴奏<input
+            >{{ single ? (preset.groups[0] ? "附加旋律含伴奏版及仅伴奏" : "仅伴奏") : "附加伴奏版及纯伴奏" }}<input
               type="checkbox"
               v-model="preset.groups[4]" /></label
           ><label
@@ -1440,7 +1458,10 @@ async function share(t: string) {
       </div>
       <progress :value="lib.progress || undefined" max="1" />
     </div>
-    <div v-if="lib.message" class="toast" @click="lib.message = ''">
+    <div v-if="lib.saveError" class="save-warning" role="alert">
+      <span>{{ lib.saveError }}</span><button @click="lib.flush()">重试保存</button>
+    </div>
+    <div v-else-if="lib.message" class="toast" @click="lib.message = ''">
       {{ lib.message }}
     </div>
   </div>

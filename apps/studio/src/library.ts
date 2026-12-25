@@ -37,8 +37,12 @@ function enc(data: Uint8Array) {
   return btoa(a);
 }
 const dec = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-async function db(key: string, value?: string): Promise<string> {
-  if (native) return invoke("library", { key, value });
+async function db(
+  key: string,
+  value?: string,
+  index?: string,
+): Promise<string> {
+  if (native) return invoke("library", { key, value, index });
   return new Promise((res, rej) => {
     const req = indexedDB.open("ChoirStudio", 1);
     req.onupgradeneeded = () => req.result.createObjectStore("data");
@@ -53,11 +57,15 @@ async function db(key: string, value?: string): Promise<string> {
             : value
               ? s.put(value, key)
               : s.delete(key);
+      if (index !== undefined) s.put(index, "index");
       t.oncomplete = () => {
         d.close();
         res(q.result || "");
       };
-      t.onabort = () => rej(t.error);
+      t.onabort = () => {
+        d.close();
+        rej(t.error);
+      };
     };
   });
 }
@@ -144,7 +152,8 @@ async function importScan(
         ).pages;
       } else {
         report("正在读取谱面图片", 0.05);
-        const image = await imagePng(data);
+        // Thin staff lines in small scans can be mistaken for numbered notation.
+        const image = await imagePng(data, mode !== "jianpu");
         pages = [image.png];
         low = image.low;
       }
@@ -247,8 +256,7 @@ export const useLibrary = defineStore("library", () => {
     issues = computed(() =>
       score.value ? [...score.value.issues, ...diagnostics(score.value)] : [],
     );
-  let pending = Promise.resolve(),
-    toast = 0,
+  let toast = 0,
     controller = new AbortController(),
     timer = 0;
   function fail(error: unknown, source = "曲库操作") {
@@ -261,22 +269,69 @@ export const useLibrary = defineStore("library", () => {
     toast = window.setTimeout(() => (message.value = ""), 6500);
   }
   const item = computed(() => items.value.find((a) => a.id === current.value));
-  function persist(storeSong = false) {
-    const id = current.value,
-      sc = score.value,
-      base = baseline.value,
-      meta = JSON.stringify({ items: items.value, folders: folders.value });
-    pending = pending
-      .then(async () => {
-        if (storeSong && sc) await db(id, enc(pack(sc, base)));
-        await db("index", meta);
-      })
-      .catch((e) => {
+  const saveError = ref("");
+  let dirty = false,
+    songDirty = false,
+    saveTimer = 0;
+  let saving: Promise<boolean> | undefined;
+  const unsaved = () => dirty || !!saving;
+
+  async function writeChanges() {
+    while (dirty) {
+      const storeSong = songDirty;
+      dirty = songDirty = false;
+      try {
+        const meta = JSON.stringify({
+          items: items.value,
+          folders: folders.value,
+        });
+        if (storeSong && score.value) {
+          const id = current.value;
+          const { value } = await job(
+            {
+              type: "save",
+              s: toRaw(score.value),
+              base: toRaw(baseline.value),
+            },
+            () => {},
+            new AbortController().signal,
+          );
+          await db(id, value, meta);
+        } else await db("index", meta);
+        saveError.value = "";
+      } catch (e) {
+        dirty = true;
+        songDirty ||= storeSong;
+        saveError.value = "未保存：" + e;
         reportError(e, "保存曲库");
-        say("保存失败：" + e);
-      });
-    return pending;
+        return false;
+      }
+    }
+    return true;
   }
+  async function flush(): Promise<boolean> {
+    clearTimeout(saveTimer);
+    if (!saving && dirty)
+      saving = writeChanges().finally(() => {
+        saving = undefined;
+      });
+    if (saving && !(await saving)) return false;
+    return dirty ? flush() : true;
+  }
+  function persist(storeSong = false) {
+    dirty = true;
+    songDirty ||= storeSong;
+    return flush();
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) void flush();
+  });
+  window.addEventListener("beforeunload", (event) => {
+    if (!unsaved()) return;
+    void flush();
+    event.preventDefault();
+    event.returnValue = true;
+  });
   async function init() {
     let str = await db("index");
     if (str) {
@@ -285,15 +340,19 @@ export const useLibrary = defineStore("library", () => {
       folders.value = a.folders;
     }
   }
-  function close() {
+  async function close() {
+    if (!(await flush())) return false;
     current.value = "";
     score.value = baseline.value = undefined;
+    return true;
   }
   async function load(id: string) {
-    await pending;
+    if (!(await flush())) throw Error("请先重试保存");
+    if (id === current.value) return;
     const data = await db(id);
     if (!data) throw Error("找不到工程");
     const { s, base } = unpack(dec(data));
+    if (!(await flush())) throw Error("请先重试保存");
     current.value = id;
     score.value = { ...s, title: item.value!.title };
     baseline.value = base ?? s;
@@ -301,8 +360,9 @@ export const useLibrary = defineStore("library", () => {
     item.value!.access = Date.now();
     await persist();
   }
-  function add(s: Score, folder: string, base?: Score | null) {
+  async function add(s: Score, folder: string, base?: Score | null) {
     check(s);
+    if (!(await flush())) return false;
     const id = crypto.randomUUID();
     current.value = id;
     score.value = s;
@@ -441,7 +501,7 @@ export const useLibrary = defineStore("library", () => {
         s.recognitionMs = Math.round(elapsed.value * 1000) || s.recognitionMs;
       }
       if (!signal.aborted) {
-        await add(s, folder, base);
+        if (!(await add(s, folder, base))) return;
         say("已导入 " + s.title + " · " + (s.bars.length - 1) + " 小节");
       }
     });
@@ -481,7 +541,9 @@ export const useLibrary = defineStore("library", () => {
       duration: timeline(s).total,
       voices: s.voices.length,
     });
-    persist(true);
+    dirty = songDirty = true;
+    clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => void flush(), 350);
   }
   async function share(type: string, source: boolean) {
     const s = score.value!;
@@ -495,6 +557,9 @@ export const useLibrary = defineStore("library", () => {
   }
   return {
     init,
+    flush,
+    unsaved,
+    saveError,
     clearCache: () =>
       invoke("clear_recognition_cache")
         .then(() => say("缓存已清理"))

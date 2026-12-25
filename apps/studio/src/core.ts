@@ -13,7 +13,16 @@ export type Note = {
   written?: number;
 };
 export type PianoStyle = "classic" | "arpeggio" | "alberti" | "wide" | "triplet" | "wave" | "ballad" | "jazz";
+export type PracticeSection = {
+  name: string;
+  from: number;
+  to: number;
+  voice: number;
+  speed: number;
+  hint: string;
+};
 export type Score = {
+  sections?: PracticeSection[];
   title: string;
   author: string;
   key: string;
@@ -129,6 +138,28 @@ export function check(s: Score) {
     )
   )
     throw Error("无效拍号");
+  if (
+    s.sections !== undefined &&
+    (!Array.isArray(s.sections) ||
+      s.sections.some(
+        (p) =>
+          !p ||
+          typeof p.name !== "string" ||
+          !p.name.trim() ||
+          typeof p.hint !== "string" ||
+          !Number.isInteger(p.from) ||
+          !Number.isInteger(p.to) ||
+          p.from < 1 ||
+          p.to < p.from ||
+          p.to >= s.bars.length ||
+          !Number.isInteger(p.voice) ||
+          !s.voices[p.voice] ||
+          !Number.isFinite(p.speed) ||
+          p.speed < 50 ||
+          p.speed > 150,
+      ))
+  )
+    throw Error("练习段落的名称、小节、声部或速度无效");
   if (s.accompaniment?.some((v) => !Number.isInteger(v) || !s.voices[v]))
     throw Error("伴奏轨道无效");
   for (let n of s.notes)

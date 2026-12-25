@@ -787,3 +787,22 @@ hr {
 .log-error {
   color: #c94444;
 }
+
+.save-warning {
+  position: fixed;
+  z-index: 10000;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, 92vw);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: var(--bg);
+  border: 1px solid #c57233;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.save-warning span { overflow-wrap: anywhere; }
+.save-warning button { flex: none; color: var(--blue); }

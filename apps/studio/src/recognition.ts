@@ -4,16 +4,17 @@ import { musicxml } from "./formats";
 import { addPiano } from "./harmony";
 import { check } from "./core";
 
-export async function imagePng(data: Uint8Array) {
+export async function imagePng(data: Uint8Array, enlargeSmall = false) {
   const bitmap = await createImageBitmap(new Blob([data.slice().buffer]), {
     imageOrientation: "from-image",
   }).catch(() => {
     throw Error("无法打开这张图片，请换用 JPG、PNG 或 WebP 图片");
   });
   const canvas = document.createElement("canvas");
+  const small = Math.min(bitmap.width, bitmap.height) < 850;
   try {
     const scale = Math.min(
-      1,
+      enlargeSmall && small ? 2 : 1,
       3000 / Math.max(bitmap.width, bitmap.height),
       Math.sqrt(4_900_000 / (bitmap.width * bitmap.height)),
     );
@@ -27,7 +28,7 @@ export async function imagePng(data: Uint8Array) {
   } finally {
     bitmap.close();
   }
-  const low = Math.min(canvas.width, canvas.height) < 850;
+  const low = small || Math.min(canvas.width, canvas.height) < 850;
   const encoded = await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob(
       (blob) => (blob ? resolve(blob) : reject(Error("无法处理谱面图片"))),

@@ -23,6 +23,8 @@ import { clock, colors, type Note } from "../core";
 import { reportError } from "../logging";
 import ScoreView from "../ScoreView.vue";
 import { editorKey, layersKey, need, playerKey } from "./context";
+import PracticeSections from "../PracticeSections.vue";
+import Sheet from "./Sheet.vue";
 import MixSheet from "./sheets/MixSheet.vue";
 import TempoSheet from "./sheets/TempoSheet.vue";
 import MoreSheet from "./sheets/MoreSheet.vue";
@@ -294,9 +296,14 @@ function openAssign() {
           <Repeat2 />{{ loop ? from + "–" + to : "循环" }}
         </button>
       </div>
-      <div class="m-measure">第 {{ measure }} / {{ bars }} 小节</div>
+      <div class="m-measure">第 {{ measure }} / {{ bars }} 小节 ·
+        <button @click="layers.open('sections')">{{ player.automatic.value ? '渐进 · '+player.stages[player.stage.value] : '练习段落' }}</button>
+      </div>
     </div>
 
+    <Sheet v-if="sheet === 'sections'" title="练习段落" @close="layers.close()">
+      <PracticeSections @close="layers.close()" />
+    </Sheet>
     <MixSheet v-if="sheet === 'mix'" @close="layers.close()" />
     <TempoSheet v-if="sheet === 'tempo'" @close="layers.close()" />
     <MoreSheet

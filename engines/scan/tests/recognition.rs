@@ -37,3 +37,22 @@ fn cancelled_job_stops_before_model_loading() {
     let result = choir_scan::scan(&bytes, "jianpu", true, &AtomicBool::new(true), |_, _, _| {});
     assert_eq!(result.err().as_deref(), Some("已取消"));
 }
+
+#[test]
+fn numbered_octave_dots_shift_only_the_marked_notes() {
+    // Each row starts with a low 1 and ends with a high 1 in C major.
+    let bytes = packet(&[include_bytes!("octaves.png")]);
+    let result = choir_scan::scan(&bytes, "auto", false, &AtomicBool::new(false), |_, _, _| {})
+        .expect("recognize dotted notes");
+    assert!(result.numbered);
+    let octaves: Vec<_> = result
+        .xml
+        .split("<octave>")
+        .skip(1)
+        .map(|value| value.split_once("</octave>").unwrap().0)
+        .collect();
+    let mut row = ["4"; 16];
+    row[0] = "3";
+    row[15] = "5";
+    assert_eq!(octaves, row.repeat(2));
+}

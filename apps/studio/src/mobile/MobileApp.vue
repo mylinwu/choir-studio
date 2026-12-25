@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, provide, ref } from "vue";
+import { onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { LoaderCircle, X } from "lucide-vue-next";
 import { useLibrary } from "../library";
 import { usePlayer } from "../player";
@@ -37,11 +37,13 @@ provide(editorKey, editor);
 
 function onPop() {
   if (sheet.value) sheet.value = "";
-  else if (lib.current) lib.close();
+  else if (lib.current) void lib.close().then((closed) => {
+    if (!closed && history.state?.layer !== "score") history.pushState({layer:"score"}, "");
+  });
   waiting.splice(0).forEach((resolve) => resolve());
 }
 // A song opened by importing or copying has no history entry yet, so give it one for the back button.
-lib.$subscribe(() => {
+watch(() => lib.current, () => {
   if (lib.current && history.state?.layer !== "score" && !sheet.value)
     history.pushState({ layer: "score" }, "");
 });
@@ -50,7 +52,12 @@ async function importIncoming() {
   if (importing) return;
   importing = true;
   try {
-    for (const file of await takeIncoming()) await lib.importFile(file);
+    while (!lib.task && await lib.flush()) {
+      const [file] = await takeIncoming();
+      if (!file) break;
+      await lib.importFile(file);
+      if (lib.saveError) break;
+    }
   } catch (e) {
     lib.fail(e, "导入分享的文件");
   } finally {
@@ -95,7 +102,10 @@ onUnmounted(() => {
       </div>
       <progress :value="lib.progress || undefined" max="1" />
     </div>
-    <div v-if="lib.message" class="m-toast" role="alert" @click="lib.message = ''">
+    <div v-if="lib.saveError" class="save-warning" role="alert">
+      <span>{{ lib.saveError }}</span><button @click="importIncoming()">重试保存</button>
+    </div>
+    <div v-else-if="lib.message" class="m-toast" role="alert" @click="lib.message = ''">
       {{ lib.message }}
     </div>
   </div>

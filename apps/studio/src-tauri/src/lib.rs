@@ -39,13 +39,29 @@ fn quote(s: &str) -> String {
 }
 // All connections are short lived and used on the same blocking thread.
 // SQLite runs the callback synchronously while the result string is alive.
-fn access(path: &Path, key: &str, value: Option<String>) -> Result<String, String> {
+fn access(
+    path: &Path,
+    key: &str,
+    value: Option<String>,
+    index: Option<String>,
+) -> Result<String, String> {
     let path = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "路径无效")?;
-    let k = quote(key);
-    let action=match value{
- None=>format!("SELECT value FROM library WHERE id={k}"),
- Some(s) if s.is_empty()=>format!("DELETE FROM library WHERE id={k}"),
- Some(s)=>format!("INSERT OR REPLACE INTO library VALUES ({k},{},(SELECT value FROM library WHERE id={k}))",quote(&s))};
+    let put = |key: &str, value: &str| {
+        let k = quote(key);
+        format!("INSERT OR REPLACE INTO library VALUES ({k},{},(SELECT value FROM library WHERE id={k}))", quote(value))
+    };
+    let action = match value {
+        None => format!("SELECT value FROM library WHERE id={}", quote(key)),
+        Some(s) if s.is_empty() => format!("DELETE FROM library WHERE id={}", quote(key)),
+        Some(s) => match index {
+            Some(meta) => format!(
+                "BEGIN IMMEDIATE;{};{};COMMIT",
+                put(key, &s),
+                put("index", &meta)
+            ),
+            None => put(key, &s),
+        },
+    };
     let sql=CString::new(format!("CREATE TABLE IF NOT EXISTS library(id TEXT PRIMARY KEY,value TEXT,previous TEXT);{action};")).map_err(|_|"数据无效")?;
     let mut result = String::new();
     unsafe {
@@ -79,6 +95,7 @@ async fn library(
     app: tauri::AppHandle,
     key: String,
     value: Option<String>,
+    index: Option<String>,
 ) -> Result<String, String> {
     let mut dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
     if std::env::var_os("CHOIR_TEST_PROFILE").is_some() {
@@ -96,9 +113,11 @@ async fn library(
             .map_err(|e| e.to_string())?;
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || access(&dir.join("library.sqlite"), &key, value))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        access(&dir.join("library.sqlite"), &key, value, index)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 fn capabilities() -> serde_json::Value {
@@ -116,7 +135,11 @@ fn take_incoming(app: tauri::AppHandle) -> Result<Vec<serde_json::Value>, String
     let mut dirs: Vec<_> = dirs.flatten().map(|d| d.path()).filter(|p| p.is_dir()).collect();
     dirs.sort();
     let mut files = vec![];
+    // Leave subsequent files on disk until the current import is saved.
     for dir in dirs {
+        if !files.is_empty() {
+            break;
+        }
         let found = std::fs::read_dir(&dir)
             .into_iter()
             .flatten()
@@ -179,7 +202,8 @@ pub fn run() {
 #[test]
 fn roundtrip() {
     let path = std::env::temp_dir().join(format!("choir-test-{}.db", std::process::id()));
-    access(&path, "诗'歌", Some("合唱'🎵".into())).unwrap();
-    assert_eq!(access(&path, "诗'歌", None).unwrap(), "合唱'🎵");
+    access(&path, "诗'歌", Some("合唱'🎵".into()), Some("目录".into())).unwrap();
+    assert_eq!(access(&path, "诗'歌", None, None).unwrap(), "合唱'🎵");
+    assert_eq!(access(&path, "index", None, None).unwrap(), "目录");
     std::fs::remove_file(path).unwrap();
 }
