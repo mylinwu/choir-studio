@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { PDFDocument } from "mupdf";
 import { rasterize } from "./raster";
-import { scanPacket } from "./recognition";
+import { scanPacket, scanPayload } from "./recognition";
 
 function documentWithPages(count: number) {
   const doc = new PDFDocument();
@@ -48,4 +48,13 @@ it("手机端在渲染前拒绝超过限制的扫描件", () => {
   expect(() => rasterize(documentWithPages(13), "pdf", true, () => {})).toThrow(
     "12 页",
   );
+});
+
+it("手机识谱按 Base64 传输，解码后与桌面多页数据逐字节一致", () => {
+  const pages = [new Uint8Array(17000).fill(255), new Uint8Array([0, 128])];
+  const mobile = scanPayload(pages, true);
+  expect(scanPayload(pages, false)).toEqual(scanPacket(pages));
+  if (!("packetBase64" in mobile)) throw Error("缺少手机识谱数据");
+  const decoded = Uint8Array.from(atob(mobile.packetBase64), (c) => c.charCodeAt(0));
+  expect(decoded).toEqual(scanPacket(pages));
 });

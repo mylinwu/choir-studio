@@ -1,6 +1,7 @@
 import { reportError, writeLog } from "./logging";
 import { assess } from "./inference";
 import {
+  encodeBase64,
   imagePng,
   photo,
   recognize,
@@ -30,12 +31,6 @@ type Item = {
   access: number;
   review: boolean;
 };
-function enc(data: Uint8Array) {
-  let a = "";
-  for (let i = 0; i < data.length; i += 16384)
-    a += String.fromCharCode(...data.subarray(i, i + 16384));
-  return btoa(a);
-}
 const dec = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 async function db(
   key: string,
@@ -165,7 +160,7 @@ async function importScan(
         signal,
         report,
       );
-      score.pages = pages.map((page) => "data:image/png;base64," + enc(page));
+      score.pages = pages.map((page) => "data:image/png;base64," + encodeBase64(page));
       if (low) score.issues.push("图片分辨率偏低，建议用清晰原件重拍");
       return score;
     } catch (e) {
@@ -181,7 +176,7 @@ async function importScan(
       signal,
       report,
     );
-    score.pages = ["data:image/png;base64," + enc(png)];
+    score.pages = ["data:image/png;base64," + encodeBase64(png)];
     return score;
   }
   return desktopScan(data, ext, name, enhance, force, signal, report);
@@ -488,9 +483,9 @@ export const useLibrary = defineStore("library", () => {
                 : "此文件需要本地增强识谱，请在完整桌面版导入或使用 MusicXML",
             );
           }
-          if (ext === "pdf") s.original = enc(data);
+          if (ext === "pdf") s.original = encodeBase64(data);
           else if (!platform.mobile) {
-            s.image = enc(data);
+            s.image = encodeBase64(data);
             s.imageExt = ext;
           }
         } else if (/^(mid|midi)$/.test(ext)) s = midi(data, name, force);
