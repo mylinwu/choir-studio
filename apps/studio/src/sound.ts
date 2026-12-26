@@ -114,15 +114,20 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
   const natural = opt.naturalPiano ?? true;
   const melodyRoom = natural && opt.tone === "柔和钢琴";
   // Index merged notes so ties, rests and repeated pitches keep their articulation.
-  const onsets = tracks.map(() => new Map<number, Set<number>>());
+  const onsets = tracks.map(
+    () => new Map<number, { pitches: Set<number>; end: number }>(),
+  );
   if (melodyRoom) {
     for (const n of notes) {
       if (n.v === s.pianoTrack || (opt.expression && !n.g)) continue;
       const pitch = n.m + opt.shift;
       if (pitch < 1 || pitch > 127) continue;
       const voice = onsets[n.v];
-      if (!voice.has(n.t)) voice.set(n.t, new Set());
-      voice.get(n.t)!.add(n.m);
+      const end = at(n.t + n.d);
+      const onset = voice.get(n.t) ?? { pitches: new Set<number>(), end };
+      onset.pitches.add(n.m);
+      onset.end = Math.max(onset.end, end);
+      voice.set(n.t, onset);
     }
   }
   for (const e of notes) {
@@ -134,13 +139,15 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
     const tone = e.v === s.pianoTrack ? "柔和钢琴" : opt.tone;
     const soften = natural && tone === "柔和钢琴";
     const next = onsets[e.v].get(e.t + e.d);
-    const connected = next != null && !next.has(e.m);
+    const overlap = next && !next.pitches.has(e.m)
+      ? Math.max(0, Math.min(9300, next.end - end))
+      : 0;
     const final = end === size - R;
-    const key = [tone, m, dur, final, connected].join(":");
+    const key = [tone, m, dur, final, overlap].join(":");
     let buf = cache.get(key);
     if (!buf) {
-      const hold = final || connected ? dur : dur - Math.min(Math.floor(dur / 8), 1300);
-      const rel = final ? 35000 : connected ? 9300 : 3650;
+      const hold = final || overlap ? dur : dur - Math.min(Math.floor(dur / 8), 1300);
+      const rel = final ? 35000 : overlap || 3650;
       const attack = soften ? 540 : 70;
       const brightness = soften ? 0.22 : 0.37;
       buf = new Float32Array(hold + rel);

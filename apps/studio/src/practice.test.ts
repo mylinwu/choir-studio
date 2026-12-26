@@ -95,6 +95,9 @@ it("自然演奏默认连奏，遇休止收音，关闭后恢复原起音和尾�
   expect(natural[R + 4410]).toBeGreaterThan(0);
   expect(original[R + 4410]).toBe(0);
   expect(natural[3 * R + 4410]).toBe(0);
+  score.notes[1].d = Q / 16;
+  const [short] = audio(score, settings, bank).tracks;
+  expect(short[R + 4410]).toBe(0);
 });
 it("不附原稿也能分享段落，拒绝越界段落", () => {
   const section = {
