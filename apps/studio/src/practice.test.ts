@@ -76,6 +76,26 @@ it("截取跨界延音，恢复变拍和变速，预备拍和尾音计入 WAV �
   );
   expect(() => excerpt(s, 0, 1)).toThrow();
 });
+it("自然演奏默认连奏，遇休止收音，关闭后恢复原起音和尾音", () => {
+  const note = { v: 0, t: 0, d: Q, m: 42, g: 1 };
+  const score = {
+    ...s,
+    tempo: [{ t: 0, b: 60 }],
+    notes: [note, { ...note, t: Q, m: 45 }, { ...note, t: 2 * Q }],
+  };
+  // Only the first pitch sounds, so its release can be measured in isolation.
+  const bank = new Int16Array(16 * R).fill(16384, 0, 8 * R);
+  const settings = {
+    speed: 100, shift: 0, tone: "柔和钢琴", pianoReverb: 0,
+    expression: true, count: false, click: false,
+  };
+  const [natural] = audio(score, settings, bank).tracks;
+  const [original] = audio(score, { ...settings, naturalPiano: false }, bank).tracks;
+  expect(natural[70]).toBeLessThan(original[70]);
+  expect(natural[R + 4410]).toBeGreaterThan(0);
+  expect(original[R + 4410]).toBe(0);
+  expect(natural[3 * R + 4410]).toBe(0);
+});
 it("不附原稿也能分享段落，拒绝越界段落", () => {
   const section = {
     name: "进入",

@@ -1411,6 +1411,10 @@ async function share(t: string) {
               </option>
             </select></label
           >
+          <label>
+            柔和钢琴 · 自然演奏
+            <input type="checkbox" v-model="config.naturalPiano" />
+          </label>
           <label v-if="platform.omr"
             >{{
               engineReady ? "本地识谱 · Audiveris 5.11" : "未找到本地识谱组件"
