@@ -17,6 +17,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     tone: "柔和钢琴",
     expression: true,
     pianoReverb: 30,
+    naturalPiano: true,
     count: false,
     click: false,
   });

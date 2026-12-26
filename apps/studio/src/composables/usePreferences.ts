@@ -19,6 +19,11 @@ export function usePreferences(player: ReturnType<typeof usePlayer>) {
     (t) => (localStorage.tone = t),
   );
   config.tone = localStorage.tone || "柔和钢琴";
+  config.naturalPiano = localStorage.getItem("naturalPiano") !== "false";
+  watch(
+    () => config.naturalPiano,
+    (enabled) => localStorage.setItem("naturalPiano", String(enabled)),
+  );
   onMounted(() => {
     media.addEventListener("change", changeTheme);
     const saved = localStorage.getItem("export");

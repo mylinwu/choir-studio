@@ -32,6 +32,10 @@ const { config } = need(playerKey);
         </option>
       </select>
     </label>
+    <label class="m-check">
+      <input v-model="config.naturalPiano" type="checkbox" />
+      柔和钢琴 · 自然演奏
+    </label>
     <p v-if="platform.imageOmr" class="m-note">
       图片和扫描 PDF 使用 Dolce 离线识谱，五线谱照片也可用 homr 识别。
     </p>

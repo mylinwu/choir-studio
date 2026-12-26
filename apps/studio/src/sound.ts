@@ -5,6 +5,7 @@ export type Settings = {
   tone: string;
   expression: boolean;
   pianoReverb?: number;
+  naturalPiano?: boolean;
   count: boolean;
   click: boolean;
 };
@@ -109,19 +110,49 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
   if (size * s.voices.length > 130000000) throw Error("歌曲过长，请拆分后导出");
   const tracks = s.voices.map(() => new Float32Array(size));
   const cache = new Map<string, Float32Array>();
-  for (const e of events(s)) {
+  const notes = events(s);
+  const natural = opt.naturalPiano ?? true;
+  const melodyRoom = natural && opt.tone === "柔和钢琴";
+  // Index merged notes so ties, rests and repeated pitches keep their articulation.
+  const onsets = tracks.map(
+    () => new Map<number, { pitches: Set<number>; end: number }>(),
+  );
+  if (melodyRoom) {
+    for (const n of notes) {
+      if (n.v === s.pianoTrack || (opt.expression && !n.g)) continue;
+      const pitch = n.m + opt.shift;
+      if (pitch < 1 || pitch > 127) continue;
+      const voice = onsets[n.v];
+      const end = at(n.t + n.d);
+      const onset = voice.get(n.t) ?? { pitches: new Set<number>(), end };
+      onset.pitches.add(n.m);
+      onset.end = Math.max(onset.end, end);
+      voice.set(n.t, onset);
+    }
+  }
+  for (const e of notes) {
     const start = at(e.t),
       end = at(e.t + e.d),
       dur = end - start,
       m = e.m + opt.shift;
     if (m < 1 || m > 127 || dur <= 0) continue;
     const tone = e.v === s.pianoTrack ? "柔和钢琴" : opt.tone;
-    const key = tone + ":" + m + ":" + dur + ":" + (end === size - R);
+    const soften = natural && tone === "柔和钢琴";
+    // MIDI start and duration are rounded independently, including in saved scores.
+    const voice = onsets[e.v];
+    const boundary = e.t + e.d;
+    const next = voice.get(boundary) ?? voice.get(boundary - 1) ?? voice.get(boundary + 1);
+    const overlap = next && !next.pitches.has(e.m)
+      ? Math.max(0, Math.min(9300, next.end - end))
+      : 0;
+    const final = end === size - R;
+    const key = [tone, m, dur, final, overlap].join(":");
     let buf = cache.get(key);
     if (!buf) {
-      const hold =
-          dur - (end === size - R ? 0 : Math.min(Math.floor(dur / 8), 1300)),
-        rel = end === size - R ? 35000 : 3650;
+      const hold = final || overlap ? dur : dur - Math.min(Math.floor(dur / 8), 1300);
+      const rel = final ? 35000 : overlap || 3650;
+      const attack = soften ? 540 : 70;
+      const brightness = soften ? 0.22 : 0.37;
       buf = new Float32Array(hold + rel);
       let n = Math.max(42, Math.min(75, Math.round(m / 3) * 3));
       if (m === 55 || m === 56) n = 57;
@@ -149,13 +180,13 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
               (bank[base + j + 1] - bank[base + j]) * (idx - j)) /
             32768;
           if (tone === "柔和钢琴") {
-            prev += 0.37 * (value - prev);
+            prev += brightness * (value - prev);
             value = prev;
           }
         }
         buf[i] =
           value *
-          Math.min(1, i / 70) *
+          Math.min(1, i / attack) *
           Math.min(1, (buf.length - i) / rel) ** 3;
       }
       if (cache.size < 180 && buf.length < R * 3) cache.set(key, buf);
@@ -165,8 +196,10 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
     for (let i = 0; i < buf.length && start + i < size; i++)
       dst[start + i] += buf[i] * gain;
   }
-  if (s.pianoTrack != null && tracks[s.pianoTrack])
-    pianoRoom(tracks[s.pianoTrack], opt.pianoReverb ?? 30);
+  tracks.forEach((track, voice) => {
+    if (voice === s.pianoTrack || melodyRoom)
+      pianoRoom(track, opt.pianoReverb ?? 30);
+  });
   let click: Float32Array | undefined;
   if (opt.count || opt.click) {
     click = new Float32Array(size);
