@@ -1,3 +1,4 @@
+import { platform } from "./platform";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { musicxml } from "./formats";
@@ -274,6 +275,19 @@ export function scanPacket(pages: Uint8Array[]) {
   return bytes;
 }
 
+export function encodeBase64(data: Uint8Array) {
+  let a = "";
+  for (let i = 0; i < data.length; i += 16384)
+    a += String.fromCharCode(...data.subarray(i, i + 16384));
+  return btoa(a);
+}
+
+// Android postMessage expands a Uint8Array into a JSON number per byte.
+export function scanPayload(pages: Uint8Array[], mobile: boolean) {
+  const packet = scanPacket(pages);
+  return mobile ? { packetBase64: encodeBase64(packet) } : packet;
+}
+
 export async function recognizeScan(
   pages: Uint8Array[],
   mode: ScanMode,
@@ -313,7 +327,7 @@ export async function recognizeScan(
       numbered: boolean;
       missingPages: number[];
       defaultMeter: boolean;
-    }>("scan_score", scanPacket(pages), {
+    }>("scan_score", scanPayload(pages, platform.mobile), {
       headers: { "x-job": id, "x-mode": mode },
     });
     if (signal.aborted) throw Error("已取消");
