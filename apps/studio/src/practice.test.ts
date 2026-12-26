@@ -95,6 +95,12 @@ it("自然演奏默认连奏，遇休止收音，关闭后恢复原起音和尾�
   expect(natural[R + 4410]).toBeGreaterThan(0);
   expect(original[R + 4410]).toBe(0);
   expect(natural[3 * R + 4410]).toBe(0);
+  for (const offset of [-1, 1]) {
+    score.notes[1].t = Q + offset;
+    const [rounded] = audio(score, settings, bank).tracks;
+    expect(rounded[R + 4410]).toBeGreaterThan(0);
+  }
+  score.notes[1].t = Q;
   score.notes[1].d = Q / 16;
   const [short] = audio(score, settings, bank).tracks;
   expect(short[R + 4410]).toBe(0);

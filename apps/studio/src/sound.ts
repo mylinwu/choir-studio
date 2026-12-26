@@ -138,7 +138,10 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
     if (m < 1 || m > 127 || dur <= 0) continue;
     const tone = e.v === s.pianoTrack ? "柔和钢琴" : opt.tone;
     const soften = natural && tone === "柔和钢琴";
-    const next = onsets[e.v].get(e.t + e.d);
+    // MIDI start and duration are rounded independently, including in saved scores.
+    const voice = onsets[e.v];
+    const boundary = e.t + e.d;
+    const next = voice.get(boundary) ?? voice.get(boundary - 1) ?? voice.get(boundary + 1);
     const overlap = next && !next.pitches.has(e.m)
       ? Math.max(0, Math.min(9300, next.end - end))
       : 0;
