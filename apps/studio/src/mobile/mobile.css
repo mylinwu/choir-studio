@@ -484,6 +484,7 @@
   flex: 1;
   min-height: 0;
   display: flex;
+  flex-direction: column;
   background: var(--paper);
 }
 .m-score .paper {
@@ -613,6 +614,18 @@
 @keyframes m-fade {
   from {
     opacity: 0;
+  }
+}
+@media (orientation: landscape) and (max-height: 400px) {
+  .m-score {
+    flex-direction: row;
+  }
+  .m-score .keyboard {
+    flex: 0 0 45%;
+    min-width: 0;
+    align-self: center;
+    padding: 0 5px;
+    border: 0;
   }
 }
 @media (orientation: landscape) and (max-height: 520px) {

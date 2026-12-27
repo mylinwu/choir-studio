@@ -250,9 +250,8 @@ function openAssign() {
         @error="layoutFailed"
         @select="pick"
       />
+      <PianoKeyboard v-if="keyboardVisible" :score="s" />
     </div>
-
-    <PianoKeyboard v-if="keyboardVisible" :score="s" />
 
     <div v-if="tab === '校对'" class="m-proof">
       <button :disabled="!undo.length" @click="back()"><Undo2 />撤销</button>
