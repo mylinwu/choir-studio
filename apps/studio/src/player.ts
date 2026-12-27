@@ -49,15 +49,20 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     raf = 0,
     task: AbortController | undefined;
   let limiter: DynamicsCompressorNode | undefined;
+  const keyboardVisible = ref(false);
+  const audible = computed(() =>
+    vol.value.map((volume, i) =>
+      volume > 0 && !mute.value[i] &&
+      (solo.value < 0 || solo.value === i ||
+        (config.keep && !!lib.score?.accompaniment?.includes(i))),
+    ),
+  );
   function apply() {
     gains.forEach((g, i) =>
       g.gain.setTargetAtTime(
         i === vol.value.length
           ? 0.65
-          : mute.value[i] ||
-              (solo.value >= 0 &&
-                i !== solo.value &&
-                !(config.keep && lib.score?.accompaniment?.includes(i)))
+          : !audible.value[i]
             ? 0
             : vol.value[i] /
               100 /
@@ -417,6 +422,8 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
   }
   return {
     config,
+    keyboardVisible,
+    audible,
     playing,
     loading,
     tick,
