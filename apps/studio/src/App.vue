@@ -23,6 +23,7 @@ import {
   Share,
   FileMusic,
   Play,
+  Piano,
   Pause,
   SkipBack,
   SkipForward,
@@ -88,6 +89,7 @@ function tap() {
   else lib.say("再点击 " + (4 - taps.length) + " 次");
 }
 import ScoreView from "./ScoreView.vue";
+import PianoKeyboard from "./PianoKeyboard.vue";
 import { useEditor } from "./composables/useEditor";
 import { usePreferences } from "./composables/usePreferences";
 import { storeToRefs } from "pinia";
@@ -102,6 +104,7 @@ const {
   loading,
   tick,
   solo,
+  keyboardVisible,
   vol,
   mute,
   loop,
@@ -836,6 +839,13 @@ async function share(t: string) {
               ><button :class="{ chosen: follow }" @click="follow = !follow">
                 跟随
               </button>
+              <button
+                :class="{ chosen: keyboardVisible }"
+                :aria-pressed="keyboardVisible"
+                @click="keyboardVisible = !keyboardVisible"
+              >
+                <Piano />键盘
+              </button>
               <template v-if="sheetMode">
                 <button @click="turnSheet(-90)" title="原谱向左旋转 90°">
                   <RotateCcw />左转
@@ -873,6 +883,7 @@ async function share(t: string) {
               @pages="pages = $event"
               @select="(n) => (tab === '校对' ? editAt(n) : seek(n.t))"
             />
+            <PianoKeyboard v-if="keyboardVisible" :score="s" />
           </div>
           <section v-if="right && !zen" :style="{ width: rw + 'px' }">
             <div

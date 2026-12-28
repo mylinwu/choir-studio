@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   Pause,
   Play,
+  Piano,
   Plus,
   Redo2,
   Repeat2,
@@ -22,6 +23,7 @@ import { useLibrary } from "../library";
 import { clock, colors, type Note } from "../core";
 import { reportError } from "../logging";
 import ScoreView from "../ScoreView.vue";
+import PianoKeyboard from "../PianoKeyboard.vue";
 import { editorKey, layersKey, need, playerKey } from "./context";
 import PracticeSections from "../PracticeSections.vue";
 import Sheet from "./Sheet.vue";
@@ -46,6 +48,7 @@ const {
   loading,
   tick,
   solo,
+  keyboardVisible,
   loop,
   from,
   to,
@@ -218,6 +221,15 @@ function openAssign() {
           <ChevronRight />
         </button>
       </template>
+      <button
+        class="m-icon"
+        :class="{ on: keyboardVisible }"
+        aria-label="钢琴键盘"
+        :aria-pressed="keyboardVisible"
+        @click="keyboardVisible = !keyboardVisible"
+      >
+        <Piano />
+      </button>
       <button class="m-icon" aria-label="缩小" @click="zoomBy(-1)">−</button>
       <button class="m-icon" aria-label="放大" @click="zoomBy(1)">＋</button>
     </div>
@@ -238,6 +250,7 @@ function openAssign() {
         @error="layoutFailed"
         @select="pick"
       />
+      <PianoKeyboard v-if="keyboardVisible" :score="s" />
     </div>
 
     <div v-if="tab === '校对'" class="m-proof">

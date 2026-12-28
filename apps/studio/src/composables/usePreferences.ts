@@ -4,6 +4,10 @@ import type { usePlayer } from "../player";
 // Appearance, default tone and saved export preset; stored in localStorage by both desktop and mobile screens.
 export function usePreferences(player: ReturnType<typeof usePlayer>) {
   const { config, preset } = player;
+  player.keyboardVisible.value = localStorage.getItem("keyboardVisible") === "true";
+  watch(player.keyboardVisible, (visible) =>
+    localStorage.setItem("keyboardVisible", String(visible)),
+  );
   const theme = ref<string>(localStorage.theme || "系统");
   const media = matchMedia("(prefers-color-scheme: dark)");
   function changeTheme() {
