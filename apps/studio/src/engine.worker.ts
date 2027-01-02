@@ -34,21 +34,35 @@ self.onmessage = async ({ data }) => {
       const pages: string[] = [];
       try {
         if (doc.countPages() > 150) throw Error("请分册导入");
+        const pageBudget = Math.floor(36 * 1024 * 1024 / doc.countPages());
         for (let i = 0; i < doc.countPages(); i++) {
-          const p = doc.loadPage(i),
-            [, , w, h] = p.getBounds(),
-            scale = Math.min(1200 / w, 1700 / h);
-          const pix = p.toPixmap(
-            m.Matrix.scale(scale, scale),
-            m.ColorSpace.DeviceGray,
-          );
-          const b = pix.asPNG();
-          let str = "";
-          for (let j = 0; j < b.length; j += 16384)
-            str += String.fromCharCode(...b.subarray(j, j + 16384));
-          pages.push("data:image/png;base64," + btoa(str));
-          pix.destroy();
-          p.destroy();
+          const p = doc.loadPage(i);
+          try {
+            const [, , w, h] = p.getBounds();
+            let scale = Math.min(1200 / w, 1700 / h);
+            let png: Uint8Array | undefined;
+            for (let attempt = 0; attempt < 10; attempt++) {
+              const pix = p.toPixmap(
+                m.Matrix.scale(scale, scale),
+                m.ColorSpace.DeviceGray,
+              );
+              try {
+                const candidate = pix.asPNG();
+                if (candidate.length <= pageBudget) png = candidate.slice();
+              } finally {
+                pix.destroy();
+              }
+              if (png) break;
+              scale *= 0.7;
+            }
+            if (!png) throw Error("原稿预览过大，请分册导入");
+            let str = "";
+            for (let j = 0; j < png.length; j += 16384)
+              str += String.fromCharCode(...png.subarray(j, j + 16384));
+            pages.push("data:image/png;base64," + btoa(str));
+          } finally {
+            p.destroy();
+          }
         }
       } finally {
         doc.destroy();
