@@ -58,8 +58,11 @@ self.onmessage = async ({ data }) => {
     }
     if (type === "pdf") {
       const { pdf } = await import("./pdf");
-      const score = pdf(bytes, title, (n) =>
-        notify({ status: "分析谱面", progress: n }),
+      const score = pdf(
+        bytes,
+        title,
+        (n) => notify({ status: "分析谱面", progress: n }),
+        data.preview !== false,
       );
       check(score);
       notify({ score });

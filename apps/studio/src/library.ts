@@ -448,13 +448,17 @@ export const useLibrary = defineStore("library", () => {
         if (ext === "pdf" || image) {
           const mode = scanMode.value;
           const enhanced = enhance.value && platform.omr && mode !== "jianpu";
-          const quick = ext === "pdf" && mode === "auto" && !enhanced &&
-            (!platform.mobile || size <= 16 * 1024 * 1024);
+          const quick = ext === "pdf" && mode === "auto" && !enhanced;
           let quickScore: Score | undefined;
           if (quick) {
             try {
               const result = await job(
-                { type: "pdf", bytes: data, title: name },
+                {
+                  type: "pdf",
+                  bytes: data,
+                  title: name,
+                  preview: !platform.mobile || size <= 16 * 1024 * 1024,
+                },
                 report,
                 signal,
               );
@@ -465,8 +469,24 @@ export const useLibrary = defineStore("library", () => {
               writeLog("warn", "快速识谱回退", e);
             }
           }
-          if (quickScore) s = quickScore;
-          else if (platform.omr || platform.imageOmr) {
+          if (quickScore) {
+            s = quickScore;
+            if (!s.pages.length) {
+              try {
+                s.pages = (
+                  await job(
+                    { type: "preview", bytes: data, ext },
+                    report,
+                    signal,
+                  )
+                ).pages;
+              } catch (e) {
+                if (signal.aborted) return;
+                writeLog("warn", "原稿预览失败", e);
+                s.issues.push("原稿预览失败，请另外保留原 PDF");
+              }
+            }
+          } else if (platform.omr || platform.imageOmr) {
             s = await importScan(
               data,
               ext,
