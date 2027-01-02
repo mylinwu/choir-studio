@@ -284,7 +284,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       if (req.signal.aborted) return;
       if (!pcm.length) {
         const r = await job(
-          { type: "listen", s: clean(lib.score), config: { ...config } },
+          { type: "listen", s: clean(lib.score), config: { ...config, trackTones: Array.from(config.trackTones) } },
           () => {},
           req.signal,
         );
@@ -421,7 +421,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       const r = await job(
         {
           type: "export",
-          config: { ...config },
+          config: { ...config, trackTones: Array.from(config.trackTones) },
           s: clean(s),
           ...preset,
           groups,
