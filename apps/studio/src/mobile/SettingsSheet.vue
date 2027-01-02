@@ -4,6 +4,7 @@ import LogSettings from "../components/settings/LogSettings.vue";
 import { playerKey, need } from "./context";
 import { platform } from "../platform";
 import Sheet from "./Sheet.vue";
+import { tones } from "../sound";
 
 const theme = defineModel<string>("theme", { required: true });
 const emit = defineEmits<{ close: [] }>();
@@ -27,7 +28,7 @@ const { config } = need(playerKey);
     <label class="m-field">
       <span>默认音色</span>
       <select v-model="config.tone">
-        <option v-for="t in ['柔和钢琴', '清晰钢琴', '持续音', '管风琴']" :key="t">
+        <option v-for="t in tones" :key="t">
           {{ t }}
         </option>
       </select>

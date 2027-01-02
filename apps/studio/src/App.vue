@@ -54,6 +54,7 @@ import {
 } from "lucide-vue-next";
 import { useLibrary, native } from "./library";
 import { usePlayer } from "./player";
+import { tones } from "./sound";
 import {
   clock,
   Q,
@@ -100,6 +101,7 @@ provide(playerKey, player);
 const single = computed(() => s.value && s.value.voices.length - (s.value.accompaniment?.length ?? 0) === 1);
 const {
   config,
+  saveTrackTones,
   playing,
   loading,
   tick,
@@ -943,6 +945,10 @@ async function share(t: string) {
                     v-model.number="vol[i]"
                   /><small>{{ vol[i] }}%</small>
                 </div>
+                <label class="row sub">音轨音色<select v-model="config.trackTones[i]" @change="saveTrackTones">
+                  <option value="">跟随默认{{ s.pianoTrack === i ? '（柔和钢琴）' : '' }}</option>
+                  <option v-for="tone in tones" :key="tone" :value="tone">{{ tone }}</option>
+                </select></label>
                 <PianoStyles
                   v-if="s.pianoTrack === i"
                   v-model:reverb="config.pianoReverb"
@@ -963,7 +969,7 @@ async function share(t: string) {
               <label
                 >音色<select v-model="config.tone">
                   <option
-                    v-for="o in ['柔和钢琴', '清晰钢琴', '持续音', '管风琴']"
+                    v-for="o in tones"
                   >
                     {{ o }}
                   </option>
@@ -1417,7 +1423,7 @@ async function share(t: string) {
           >
           <label
             >默认音色<select v-model="config.tone">
-              <option v-for="t in ['柔和钢琴', '清晰钢琴', '持续音', '管风琴']">
+              <option v-for="t in tones">
                 {{ t }}
               </option>
             </select></label

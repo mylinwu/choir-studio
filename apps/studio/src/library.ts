@@ -419,11 +419,11 @@ export const useLibrary = defineStore("library", () => {
       /\.(jpe?g|png|bmp|webp|tiff?|heic|heif)$/i.test(title) ||
       (typeof file !== "string" && file.type.startsWith("image/"));
     await run("读取 " + title, async (signal, report) => {
-      if (
-        (typeof file === "string" ? (await stat(file)).size : file.size) >
-        64 * 1024 * 1024
-      )
-        throw Error("文件超过 64 MB");
+      const size = typeof file === "string" ? (await stat(file)).size : file.size;
+      const largePdf = platform.mobile && /\.pdf$/i.test(title);
+      const limit = largePdf ? 160 : 64;
+      if (size > limit * 1024 * 1024)
+        throw Error(`文件超过 ${limit} MB`);
       if (!platform.omr && !platform.imageOmr && image)
         throw Error(
           platform.mobile
@@ -453,7 +453,12 @@ export const useLibrary = defineStore("library", () => {
           if (quick) {
             try {
               const result = await job(
-                { type: "pdf", bytes: data, title: name },
+                {
+                  type: "pdf",
+                  bytes: data,
+                  title: name,
+                  preview: !platform.mobile || size <= 16 * 1024 * 1024,
+                },
                 report,
                 signal,
               );
@@ -464,8 +469,24 @@ export const useLibrary = defineStore("library", () => {
               writeLog("warn", "快速识谱回退", e);
             }
           }
-          if (quickScore) s = quickScore;
-          else if (platform.omr || platform.imageOmr) {
+          if (quickScore) {
+            s = quickScore;
+            if (!s.pages.length) {
+              try {
+                s.pages = (
+                  await job(
+                    { type: "preview", bytes: data, ext },
+                    report,
+                    signal,
+                  )
+                ).pages;
+              } catch (e) {
+                if (signal.aborted) return;
+                writeLog("warn", "原稿预览失败", e);
+                s.issues.push("原稿预览失败，请另外保留原 PDF");
+              }
+            }
+          } else if (platform.omr || platform.imageOmr) {
             s = await importScan(
               data,
               ext,
@@ -483,8 +504,10 @@ export const useLibrary = defineStore("library", () => {
                 : "此文件需要本地增强识谱，请在完整桌面版导入或使用 MusicXML",
             );
           }
-          if (ext === "pdf") s.original = encodeBase64(data);
-          else if (!platform.mobile) {
+          if (ext === "pdf") {
+            if (!platform.mobile || size <= 16 * 1024 * 1024) s.original = encodeBase64(data);
+            else s.issues.push("原 PDF 较大，工程仅保存识谱预览页；请单独保留原 PDF");
+          } else if (!platform.mobile) {
             s.image = encodeBase64(data);
             s.imageExt = ext;
           }
