@@ -320,7 +320,9 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
   });
   function saveTrackTones() {
     if (lib.score)
-      lib.edit({ ...lib.score, trackTones: [...config.trackTones] });
+      lib.edit({ ...lib.score, trackTones: Array.from(
+        { length: lib.score.voices.length }, (_, i) => config.trackTones[i] || "",
+      ) });
   }
   function reset() {
     automatic.value = false;

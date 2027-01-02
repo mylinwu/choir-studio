@@ -181,6 +181,10 @@ it("自制 MXL 校验弱起、反复、跨页延音、四部和双钢琴轨", ()
 it("音轨音色保存在工程并校验无效值", () => {
   const score = { ...s, trackTones: ["长笛"] };
   expect(unpack(pack(score)).s.trackTones).toEqual(["长笛"]);
+  const sparse: string[] = [];
+  sparse[1] = "长笛";
+  const normalized = Array.from({ length: 2 }, (_, i) => sparse[i] || "");
+  expect(unpack(pack({ ...s, voices: ["旋律", "伴奏"], trackTones: normalized })).s.trackTones).toEqual(["", "长笛"]);
   expect(() => check({ ...s, trackTones: ["长笛", "短笛"] })).toThrow("无效音轨音色");
 });
 
