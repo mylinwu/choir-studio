@@ -1,6 +1,6 @@
 [package]
 name="choir-studio"
-version="0.2.5"
+version="0.2.6"
 edition="2021"
 [lib]
 name="choir_studio_lib"
