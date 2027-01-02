@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PianoStyles from "../../PianoStyles.vue";
+import { tones } from "../../sound";
 import { storeToRefs } from "pinia";
 import { RotateCcw, VolumeX, Volume2 } from "lucide-vue-next";
 import { useLibrary } from "../../library";
@@ -9,7 +10,7 @@ import Sheet from "../Sheet.vue";
 
 const emit = defineEmits<{ close: [] }>();
 const { score: s } = storeToRefs(useLibrary());
-const { config, loading, playing, play, solo, vol, mute, reset, practice } = need(playerKey);
+const { config, loading, playing, play, solo, vol, mute, reset, practice, saveTrackTones } = need(playerKey);
 const { toggleBacking, switchStyle, canUndoStyle, back } = need(editorKey);
 </script>
 <template>
@@ -58,6 +59,13 @@ const { toggleBacking, switchStyle, canUndoStyle, back } = need(editorKey);
           <input v-model.number="vol[i]" type="range" min="0" max="100" :aria-label="v + '音量'" />
           <small class="m-val">{{ vol[i] }}%</small>
         </div>
+        <label class="m-field">
+          <span>{{ v }} · 音轨音色</span>
+          <select v-model="config.trackTones[i]" @change="saveTrackTones">
+            <option value="">跟随默认{{ s.pianoTrack === i ? "（柔和钢琴）" : "" }}</option>
+            <option v-for="tone in tones" :key="tone" :value="tone">{{ tone }}</option>
+          </select>
+        </label>
         <PianoStyles
           v-if="s.pianoTrack === i"
           v-model:reverb="config.pianoReverb"

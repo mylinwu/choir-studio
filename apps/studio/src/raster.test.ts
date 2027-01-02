@@ -44,6 +44,12 @@ it("保留 PDF 页序、旋转方向和逐页 PNG 边界", () => {
   expect(offset).toBe(bytes.length);
 });
 
+it("手机端完整渲染八页 PDF，识谱包不超过原生上限", () => {
+  const pages = rasterize(documentWithPages(8), "pdf", true, () => {});
+  expect(pages).toHaveLength(8);
+  expect(scanPacket(pages).length).toBeLessThan(64 * 1024 * 1024);
+});
+
 it("手机端在渲染前拒绝超过限制的扫描件", () => {
   expect(() => rasterize(documentWithPages(13), "pdf", true, () => {})).toThrow(
     "12 页",

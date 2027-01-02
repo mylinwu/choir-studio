@@ -3,6 +3,7 @@ export type Settings = {
   speed: number;
   shift: number;
   tone: string;
+  trackTones?: string[];
   expression: boolean;
   pianoReverb?: number;
   naturalPiano?: boolean;
@@ -10,6 +11,31 @@ export type Settings = {
   click: boolean;
 };
 export const R = 44100;
+export const tones = [
+  "柔和钢琴", "清晰钢琴", "持续音", "管风琴", "长笛", "短笛", "双簧管",
+  "单簧管", "巴松", "萨克斯", "小号", "长号", "圆号", "大号",
+  "小提琴", "中提琴", "大提琴", "低音提琴", "弦乐合奏",
+] as const;
+
+// Compact harmonic models keep offline playback and export identical without additional sample banks.
+const instruments: Record<string, { harmonics: number[]; attack: number; release: number }> = {
+  长笛: { harmonics: [1, .12, .04], attack: 1600, release: 8500 },
+  短笛: { harmonics: [1, .2, .08], attack: 950, release: 6500 },
+  双簧管: { harmonics: [1, .78, .55, .38, .24, .14], attack: 1400, release: 7500 },
+  单簧管: { harmonics: [1, .04, .68, .03, .38, .02, .2], attack: 1600, release: 8500 },
+  巴松: { harmonics: [1, .7, .48, .3, .16], attack: 2200, release: 8500 },
+  萨克斯: { harmonics: [1, .76, .48, .26, .13], attack: 1100, release: 8200 },
+  小号: { harmonics: [1, .85, .64, .4, .25, .12], attack: 900, release: 7000 },
+  长号: { harmonics: [1, .65, .46, .29, .14], attack: 1700, release: 8500 },
+  圆号: { harmonics: [1, .42, .24, .12, .05], attack: 2700, release: 10000 },
+  大号: { harmonics: [1, .58, .34, .17, .08], attack: 2200, release: 9500 },
+  小提琴: { harmonics: [1, .74, .57, .4, .29, .18, .11], attack: 2600, release: 11500 },
+  中提琴: { harmonics: [1, .65, .44, .29, .17, .09], attack: 3200, release: 12500 },
+  大提琴: { harmonics: [1, .56, .39, .22, .13], attack: 3600, release: 14000 },
+  低音提琴: { harmonics: [1, .43, .26, .14, .07], attack: 4200, release: 15000 },
+  弦乐合奏: { harmonics: [1, .59, .38, .23, .13], attack: 4900, release: 16000 },
+};
+
 // Parallel damped reflections followed by two all-pass diffusers. Work in
 // place so playback and offline export share the same short delay buffers.
 function pianoRoom(samples: Float32Array, amount: number) {
@@ -112,14 +138,16 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
   const cache = new Map<string, Float32Array>();
   const notes = events(s);
   const natural = opt.naturalPiano ?? true;
-  const melodyRoom = natural && opt.tone === "柔和钢琴";
+  const toneFor = (voice: number) =>
+    opt.trackTones?.[voice] || (voice === s.pianoTrack ? "柔和钢琴" : opt.tone);
+  const melodyRoom = natural && s.voices.some((_, i) => i !== s.pianoTrack && toneFor(i) === "柔和钢琴");
   // Index merged notes so ties, rests and repeated pitches keep their articulation.
   const onsets = tracks.map(
     () => new Map<number, { pitches: Set<number>; end: number }>(),
   );
   if (melodyRoom) {
     for (const n of notes) {
-      if (n.v === s.pianoTrack || (opt.expression && !n.g)) continue;
+      if (toneFor(n.v) !== "柔和钢琴" || (opt.expression && !n.g)) continue;
       const pitch = n.m + opt.shift;
       if (pitch < 1 || pitch > 127) continue;
       const voice = onsets[n.v];
@@ -136,7 +164,8 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
       dur = end - start,
       m = e.m + opt.shift;
     if (m < 1 || m > 127 || dur <= 0) continue;
-    const tone = e.v === s.pianoTrack ? "柔和钢琴" : opt.tone;
+    const tone = toneFor(e.v);
+    const instrument = instruments[tone];
     const soften = natural && tone === "柔和钢琴";
     // MIDI start and duration are rounded independently, including in saved scores.
     const voice = onsets[e.v];
@@ -150,8 +179,8 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
     let buf = cache.get(key);
     if (!buf) {
       const hold = final || overlap ? dur : dur - Math.min(Math.floor(dur / 8), 1300);
-      const rel = final ? 35000 : overlap || 3650;
-      const attack = soften ? 540 : 70;
+      const rel = instrument ? instrument.release : final ? 35000 : overlap || 3650;
+      const attack = instrument?.attack ?? (soften ? 540 : 70);
       const brightness = soften ? 0.22 : 0.37;
       buf = new Float32Array(hold + rel);
       let n = Math.max(42, Math.min(75, Math.round(m / 3) * 3));
@@ -164,7 +193,13 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
         const idx = i * ratio,
           j = Math.floor(idx);
         let value = 0;
-        if (tone === "持续音" || tone === "管风琴") {
+        if (instrument) {
+          const phase = i * freq;
+          const vibrato = tone === "长笛" || tone === "小提琴" ? 0.012 * Math.sin(i * 2 * Math.PI * 5 / R) : 0;
+          value = 0.18 * instrument.harmonics.reduce(
+            (sum, strength, harmonic) => sum + strength * Math.sin((harmonic + 1) * (phase + vibrato)), 0,
+          );
+        } else if (tone === "持续音" || tone === "管风琴") {
           const f = i * freq;
           value =
             0.19 *
@@ -197,7 +232,8 @@ export function audio(s: Score, opt: Settings, bank: Int16Array) {
       dst[start + i] += buf[i] * gain;
   }
   tracks.forEach((track, voice) => {
-    if (voice === s.pianoTrack || melodyRoom)
+    if ((voice === s.pianoTrack && toneFor(voice) === "柔和钢琴") ||
+        (melodyRoom && toneFor(voice) === "柔和钢琴"))
       pianoRoom(track, opt.pianoReverb ?? 30);
   });
   let click: Float32Array | undefined;

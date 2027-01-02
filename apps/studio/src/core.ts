@@ -28,6 +28,7 @@ export type Score = {
   key: string;
   meter: string;
   voices: string[];
+  trackTones?: string[];
   tempo: { t: number; b: number }[];
   bars: number[];
   notes: Note[];
@@ -126,6 +127,10 @@ export function check(s: Score) {
     )
   )
     throw Error("乐谱结构或速度信息无效");
+  if (s.trackTones !== undefined &&
+    (!Array.isArray(s.trackTones) || s.trackTones.length > s.voices.length ||
+      s.trackTones.some((tone) => typeof tone !== "string" || tone.length > 40)))
+    throw Error("无效音轨音色");
   if (
     s.imageRotation != null &&
     ![0, 90, 180, 270].includes(s.imageRotation)

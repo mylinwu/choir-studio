@@ -1,7 +1,7 @@
 import { nextTick, computed, ref, reactive, watch } from "vue";
 import { bar, timeline, type PracticeSection, type Score } from "./core";
 import { useLibrary, job, output } from "./library";
-import { R, exportVariants, excerpt, estimateExport } from "./sound";
+import { R, exportVariants, excerpt, estimateExport, tones } from "./sound";
 const clean = (s: Score) => ({
   ...s,
   pages: [],
@@ -15,6 +15,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     speed: 100,
     shift: 0,
     tone: "柔和钢琴",
+    trackTones: [] as string[],
     expression: true,
     pianoReverb: 30,
     naturalPiano: true,
@@ -101,6 +102,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
           pianoReverb: config.pianoReverb,
           shift: config.shift,
           vol: vol.value,
+          trackTones: config.trackTones,
           mute: mute.value,
           solo: solo.value,
           tick: tick.value,
@@ -116,6 +118,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
       config.speed = 100;
       config.pianoReverb = 30;
       config.shift = 0;
+      config.trackTones = [];
       target.value =
         lib.score?.voices.findIndex(
           (_, i) => !lib.score?.accompaniment?.includes(i),
@@ -149,12 +152,20 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
           config.speed = saved.speed;
           config.pianoReverb = saved.pianoReverb ?? 30;
           config.shift = saved.shift;
+          config.trackTones = Array.from({ length: vol.value.length }, (_, i) =>
+            tones.includes(lib.score?.trackTones?.[i] ?? saved.trackTones?.[i])
+              ? (lib.score?.trackTones?.[i] ?? saved.trackTones[i]) : "",
+          );
           vol.value = saved.vol;
           mute.value = saved.mute;
           solo.value = saved.solo;
           tick.value = Math.min(saved.tick, lib.score.bars.at(-1)!);
         }
       }
+      if (lib.score?.trackTones?.length && !config.trackTones.length)
+        config.trackTones = lib.score.trackTones.map((tone) =>
+          tones.some((option) => option === tone) ? tone : "",
+        );
     },
     { flush: "post" },
   );
@@ -307,6 +318,10 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
     automatic.value = false;
     if (playing.value) seek(tick.value);
   });
+  function saveTrackTones() {
+    if (lib.score)
+      lib.edit({ ...lib.score, trackTones: [...config.trackTones] });
+  }
   function reset() {
     automatic.value = false;
     solo.value = -1;
@@ -422,6 +437,7 @@ export function usePlayer(lib: ReturnType<typeof useLibrary>) {
   }
   return {
     config,
+    saveTrackTones,
     keyboardVisible,
     audible,
     playing,

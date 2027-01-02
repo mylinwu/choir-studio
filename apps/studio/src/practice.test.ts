@@ -177,3 +177,22 @@ it("自制 MXL 校验弱起、反复、跨页延音、四部和双钢琴轨", ()
     ]);
   }
 });
+
+it("音轨音色保存在工程并校验无效值", () => {
+  const score = { ...s, trackTones: ["长笛"] };
+  expect(unpack(pack(score)).s.trackTones).toEqual(["长笛"]);
+  expect(() => check({ ...s, trackTones: ["长笛", "短笛"] })).toThrow("无效音轨音色");
+});
+
+it("音轨可独立选长笛，默认音色不影响其他音轨", () => {
+  const note = { v: 0, t: 0, d: Q / 4, m: 69, g: 1 };
+  const score = { ...s, voices: ["长笛", "持续音"], bars: [0, Q], tempo: [{ t: 0, b: 120 }], notes: [note, { ...note, v: 1 }] };
+  const settings = { speed: 100, shift: 0, tone: "持续音", trackTones: ["长笛", ""], expression: true, count: false, click: false, pianoReverb: 0 };
+  const bank = new Int16Array(16 * R);
+  const [flute, sustained] = audio(score, settings, bank).tracks;
+  expect(flute[10000]).not.toBe(0);
+  expect(flute[10000]).not.toBe(sustained[10000]);
+  expect(audio(score, { ...settings, trackTones: ["", ""] }, bank).tracks[1][10000]).toBe(sustained[10000]);
+  const withPiano = { ...score, pianoTrack: 1 };
+  expect(audio(withPiano, { ...settings, trackTones: ["长笛", "持续音"] }, bank).tracks[1][10000]).toBe(sustained[10000]);
+});

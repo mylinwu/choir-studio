@@ -214,7 +214,7 @@ async function chooseImage(camera: boolean) {
         </label>
         <button class="m-item" :disabled="pickingImage" @click="chooseImage(true)"><Camera />拍照识谱</button>
         <button class="m-item" :disabled="pickingImage" @click="chooseImage(false)"><Image />从相册选图</button>
-        <p class="m-hint">简谱和五线谱均可离线识别。拍照请让整页入镜，扫描 PDF 每次最多 12 页。</p>
+        <p class="m-hint">简谱和五线谱均可离线识别。拍照请让整页入镜，扫描 PDF 每次最多 12 页，超过 16 MB 的原文件不会保存在工程中。</p>
       </template>
       <p class="m-hint">
         文件导入支持 MusicXML / MXL、MIDI、{{ platform.imageOmr ? "PDF" : "电子版 PDF" }} 和 .choir 工程。

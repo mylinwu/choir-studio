@@ -42,26 +42,38 @@ export function rasterize(
       1,
       Math.sqrt((mobile ? 23_500_000 : 79_000_000) / (width * height)),
     );
-    for (let i = 0; i < count; i++) {
-      const page = doc.loadPage(i);
-      try {
-        const scale = sizes[i].scale * fit;
-        const pix = page.toPixmap(
-          mupdf.Matrix.scale(scale, scale),
-          mupdf.ColorSpace.DeviceGray,
-          false,
-        );
+    // Noisy photographed pages can exceed the native 64 MB packet even at
+    // the normal mobile pixel budget. Retry at lower resolution as a whole.
+    let quality = 1;
+    for (let attempt = 0; attempt < (mobile ? 4 : 1); attempt++) {
+      pages.length = 0;
+      let packetSize = 4;
+      for (let i = 0; i < count; i++) {
+        const page = doc.loadPage(i);
         try {
-          pages.push(pix.asPNG().slice());
+          const scale = sizes[i].scale * fit * quality;
+          const pix = page.toPixmap(
+            mupdf.Matrix.scale(scale, scale),
+            mupdf.ColorSpace.DeviceGray,
+            false,
+          );
+          try {
+            const png = pix.asPNG().slice();
+            packetSize += 4 + png.length;
+            if (packetSize > 48 * 1024 * 1024 && mobile) break;
+            pages.push(png);
+          } finally {
+            pix.destroy();
+          }
         } finally {
-          pix.destroy();
+          page.destroy();
         }
-      } finally {
-        page.destroy();
+        progress(i + 1, count);
       }
-      progress(i + 1, count);
+      if (pages.length === count) return pages;
+      quality *= 0.7;
     }
-    return pages;
+    throw Error("扫描件图片数据过大，请分段导入");
   } finally {
     doc.destroy();
   }
