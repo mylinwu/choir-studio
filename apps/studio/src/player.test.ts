@@ -2,16 +2,17 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
-import { empty, Q } from "./core";
+import { check, empty, Q } from "./core";
+import { pack, unpack } from "./formats";
 import { useLibrary } from "./library";
 import { usePlayer } from "./player";
 
 vi.mock("./library", async (original) => ({
   ...(await original()),
-  job: async () => ({
-    channels: [new Float32Array(1), new Float32Array(1)],
-    pad: 0,
-  }),
+  job: async (data: unknown) => {
+    structuredClone(data);
+    return { channels: [new Float32Array(1), new Float32Array(1)], pad: 0 };
+  },
 }));
 afterEach(() => vi.unstubAllGlobals());
 it("恢复段落并按音频时钟每两遍自动切换，最终保持缺声", async () => {
@@ -84,4 +85,26 @@ it("恢复段落并按音频时钟每两遍自动切换，最终保持缺声", a
   expect(player.automatic.value).toBe(false);
   expect(player.loop.value).toBe(true);
   player.stop();
+});
+
+it("后方音轨先选音色仍保存可重开的工程", async () => {
+  setActivePinia(createPinia());
+  const lib = useLibrary();
+  const player = usePlayer(lib);
+  const score = {
+    ...empty("测试音色"),
+    voices: ["旋律", "伴奏"],
+    bars: [0, Q],
+    notes: [{ v: 0, t: 0, d: Q, m: 60, g: 1 }],
+  };
+  lib.current = "track-tones";
+  lib.score = score;
+  await nextTick();
+  vi.spyOn(lib, "edit").mockImplementation((updated) => {
+    lib.score = updated;
+  });
+  player.config.trackTones[1] = "长笛";
+  player.saveTrackTones();
+  expect(lib.score?.trackTones).toEqual(["", "长笛"]);
+  expect(() => check(unpack(pack(lib.score!)).s)).not.toThrow();
 });
